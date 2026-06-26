@@ -241,6 +241,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   Analysis.init();
   Search.init();
   Impact.init();
+  Agent.init();
 
   // Init layout
   _initResizeHandles();

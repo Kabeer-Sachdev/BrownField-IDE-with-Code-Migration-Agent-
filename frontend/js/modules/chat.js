@@ -25,7 +25,7 @@ const ChatPanel = (() => {
           <div class="chat-header-left">
             ${Icons.getUI('bot')}
             <span>AI Assistant</span>
-            <span class="chat-header-badge" style="font-size: 10px; background: rgba(124,58,237,0.15); color: var(--color-text-accent); padding: 1px 4px; border-radius: 2px;">Phase 2</span>
+            <span class="chat-header-badge" style="font-size: 10px; background: rgba(124,58,237,0.15); color: var(--color-text-accent); padding: 1px 4px; border-radius: 2px;">Phase 5</span>
           </div>
           <div class="chat-header-actions">
             <button class="btn-icon btn-ghost" id="btn-chat-clear" title="Clear Chat History" style="padding:4px; border-radius:3px;">
@@ -115,6 +115,11 @@ Phase 2 is active. I can analyze the opened project structure and explain code e
 
 *Tip: If you ask to explain "this file", "this class" or "this function", I will read your active tab and cursor location in Monaco!*
 
+**Development Agent (Phase 5)** — propose changes without touching your files:
+* "Add forgot password functionality"
+* "Fix login bug"
+* "Refactor authentication module"
+
 **Quick Commands**:
 * [🔍 Explain Project](cmd:Explain this project)
 * [📄 Explain Current File](cmd:Explain this file)
@@ -166,6 +171,12 @@ Phase 2 is active. I can analyze the opened project structure and explain code e
 
     try {
       const lowerText = text.toLowerCase();
+      // Phase 5 — Development Agent requests (feature / bug / refactor).
+      const isAgentQuery =
+        /^(add|implement|build|introduce)\s+/.test(lowerText) ||
+        /^(refactor|optimize|improve)\b/.test(lowerText) ||
+        (/\bfix\b/.test(lowerText) &&
+          /\b(bug|issue|error|exception|timeout|failure|crash|broken|fail)\b/.test(lowerText));
       const isReferencesQuery = lowerText.includes('referenced') || lowerText.includes('usages of');
       const isImpactQuery = 
         lowerText.includes('if i modify') ||
@@ -185,7 +196,19 @@ Phase 2 is active. I can analyze the opened project structure and explain code e
         lowerText.includes('jwt') ||
         lowerText.includes('flow');
 
-      if (isReferencesQuery) {
+      if (isAgentQuery) {
+        // Show the Development Plan panel loading state, then run the agent.
+        EventBus.emit('agent:trigger', { request: text });
+        try {
+          const bundle = await API.agent.develop(text);
+          EventBus.emit('agent:result', { bundle });
+          _removeLoadingBubble();
+          _addMessage('bot', _formatAgentResponse(bundle));
+        } catch (err) {
+          EventBus.emit('agent:error', { message: err.message });
+          throw err;
+        }
+      } else if (isReferencesQuery) {
         const symbol = _extractReferenceSymbol(text);
         const data = await API.search.references(symbol);
         _removeLoadingBubble();
@@ -641,6 +664,49 @@ ${summary.chains.length > 5 ? `* ... and ${summary.chains.length - 5} more chain
 
 *(Tip: The **IMPACT ANALYSIS** panel in the sidebar is now updated. You can click **Visualize Graph** there to see these dependencies dynamically!)*
 `;
+  }
+
+  function _formatAgentResponse(bundle) {
+    const plan = bundle.plan || {};
+    const risk = bundle.risk || { level: 'Low', explanation: '' };
+    const riskIcon = risk.level === 'High' ? '🔴' : (risk.level === 'Medium' ? '🟡' : '🟢');
+    const stats = bundle.stats || {};
+    const val = (bundle.validation || {}).summary || {};
+
+    const fileLines = (label, arr) => {
+      arr = arr || [];
+      if (!arr.length) return '';
+      const shown = arr.slice(0, 8).map(f => `\`${(typeof f === 'string' ? f : (f.to || f.path || '')).split('/').pop()}\``).join(', ');
+      const extra = arr.length > 8 ? ` …(+${arr.length - 8})` : '';
+      return `* **${label} (${arr.length})**: ${shown}${extra}\n`;
+    };
+
+    const intentLabel = { feature: 'Feature Enhancement', bug: 'Bug Fix', refactor: 'Refactoring' }[bundle.intent] || bundle.intent;
+
+    let md = `### 🤖 ${intentLabel} — Proposed Changes\n\n`;
+    md += `**Provider:** \`${bundle.provider}\`  |  ${riskIcon} **Risk: ${risk.level}**\n\n`;
+    if (bundle.understanding) md += `> ${bundle.understanding}\n\n`;
+
+    md += `#### 📋 Modification Plan\n`;
+    md += fileLines('Modify', plan.files_to_modify);
+    md += fileLines('Create', plan.files_to_create);
+    md += fileLines('Delete', plan.files_to_delete);
+    md += fileLines('Tests', plan.tests_to_update);
+    if (!(plan.files_to_modify || []).length && !(plan.files_to_create || []).length && !(plan.files_to_delete || []).length) {
+      md += `* *No file changes were generated.*\n`;
+    }
+
+    if ((bundle.patches || []).length) {
+      md += `\n#### 🩹 Generated Changes (${bundle.patches.length})\n`;
+      bundle.patches.slice(0, 8).forEach(p => {
+        md += `* \`${p.change_type}\` ${p.path.split('/').pop()} — +${p.additions}/−${p.removals}\n`;
+      });
+    }
+
+    md += `\n#### ✅ Validation\n`;
+    md += `Passed: ${val.passed || 0} · Warnings: ${val.warnings || 0} · Failed: ${val.failed || 0}\n\n`;
+    md += `*(Open the **DEVELOPMENT PLAN** panel in the sidebar and click any change to preview its diff. These changes are proposals only — nothing was written to disk.)*`;
+    return md;
   }
 
   function runQuickCommand(cmdText) {

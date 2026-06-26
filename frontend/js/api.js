@@ -176,8 +176,14 @@ const API = (() => {
     risk: (target) => get('/api/impact/risk', { params: { target } })
   };
 
-  // Phase 5: const agent    = { ... };
+  // Phase 5: Development Agent
+  const agent = {
+    develop: (request) => post('/api/agent/develop', { request }),
+    result: (planId) => get(`/api/agent/result/${planId}`),
+    providers: () => get('/api/agent/providers')
+  };
+
   // Phase 6: const validate = { ... };
 
-  return { fs, workspace, terminal, health, analysis, search, impact };
+  return { fs, workspace, terminal, health, analysis, search, impact, agent };
 })();

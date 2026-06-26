@@ -1,65 +1,48 @@
 """
 Extension Point: Development Agent
 =====================================
-Phase 5 Integration Point.
+Phase 5 Integration Point — now wired to backend.services.agent_service.
 
-This module will host the AI-powered Development Agent capable of
-autonomously implementing feature requests, fixing bugs, and refactoring
-code across the brownfield project.
-
-Future capabilities:
-- Feature enhancement from natural language spec
-- Automated bug fixing
-- Code refactoring (rename, extract, inline)
-- Test generation
-- Documentation generation
-- Multi-file coordinated changes
+Hosts the AI-powered Development Agent that turns natural-language requests into
+*proposed* modifications (plan + generated code + diffs + validation). It never
+writes to project files; outputs feed Phase 6 (validation/approval) and Phase 7
+(source update).
 """
 
-from typing import Dict, Any, Optional, AsyncIterator
+from typing import Dict, Any, Optional
+
+from backend.services.agent_service import agent_service
 
 
 class DevAgent:
-    """
-    Phase 5 stub: AI Development Agent.
-    
-    Replace this stub with the full LLM-powered implementation in Phase 5.
-    """
+    """Thin façade over the Development Agent engine (singleton service)."""
 
     def __init__(self):
-        self._llm_client = None
+        self._service = agent_service
 
-    async def implement_feature(
-        self,
-        project_root: str,
-        request: str,
-        context: Optional[Dict[str, Any]] = None
-    ) -> AsyncIterator[Dict[str, Any]]:
-        """
-        Implement a feature from a natural language description.
-        Yields progress updates and proposed changes.
-        """
-        raise NotImplementedError("DevAgent is not yet implemented (Phase 5).")
+    def develop(self, project_root: str, request: str) -> Dict[str, Any]:
+        """Generate a full proposed-change bundle for a request."""
+        return self._service.develop(request, project_root)
 
-    async def fix_bug(
-        self,
-        project_root: str,
-        bug_description: str,
-        file_path: Optional[str] = None
-    ) -> Dict[str, Any]:
-        """Analyze and fix a bug."""
-        raise NotImplementedError("DevAgent is not yet implemented (Phase 5).")
+    def implement_feature(self, project_root: str, request: str,
+                          context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Feature-enhancement entry point (delegates to the unified engine)."""
+        return self._service.develop(request, project_root)
 
-    async def refactor(
-        self,
-        project_root: str,
-        refactor_type: str,
-        target: str,
-        options: Optional[Dict[str, Any]] = None
-    ) -> Dict[str, Any]:
-        """Perform a code refactoring operation."""
-        raise NotImplementedError("DevAgent is not yet implemented (Phase 5).")
+    def fix_bug(self, project_root: str, bug_description: str,
+                file_path: Optional[str] = None) -> Dict[str, Any]:
+        """Bug-fix entry point."""
+        return self._service.develop(bug_description, project_root)
+
+    def refactor(self, project_root: str, refactor_type: str, target: str,
+                 options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Refactoring entry point."""
+        request = f"Refactor {target} ({refactor_type})" if refactor_type else f"Refactor {target}"
+        return self._service.develop(request, project_root)
+
+    def get_result(self, plan_id: str) -> Optional[Dict[str, Any]]:
+        return self._service.get_result(plan_id)
 
 
-# Singleton instance — wire up in Phase 5
+# Singleton instance
 dev_agent = DevAgent()
