@@ -25,7 +25,7 @@ const ChatPanel = (() => {
           <div class="chat-header-left">
             ${Icons.getUI('bot')}
             <span>AI Assistant</span>
-            <span class="chat-header-badge" style="font-size: 10px; background: rgba(124,58,237,0.15); color: var(--color-text-accent); padding: 1px 4px; border-radius: 2px;">Phase 5</span>
+            <span class="chat-header-badge" style="font-size: 10px; background: rgba(124,58,237,0.15); color: var(--color-text-accent); padding: 1px 4px; border-radius: 2px;">Phase 6</span>
           </div>
           <div class="chat-header-actions">
             <button class="btn-icon btn-ghost" id="btn-chat-clear" title="Clear Chat History" style="padding:4px; border-radius:3px;">
@@ -120,6 +120,10 @@ Phase 2 is active. I can analyze the opened project structure and explain code e
 * "Fix login bug"
 * "Refactor authentication module"
 
+**Validation & Approval (Phase 6)** — after I propose changes:
+* "Run validation" · "Show test results" · "Why did validation fail?"
+* "Approve changes" · "Reject changes" · "Regenerate"
+
 **Quick Commands**:
 * [🔍 Explain Project](cmd:Explain this project)
 * [📄 Explain Current File](cmd:Explain this file)
@@ -177,6 +181,15 @@ Phase 2 is active. I can analyze the opened project structure and explain code e
         /^(refactor|optimize|improve)\b/.test(lowerText) ||
         (/\bfix\b/.test(lowerText) &&
           /\b(bug|issue|error|exception|timeout|failure|crash|broken|fail)\b/.test(lowerText));
+      // Phase 6 — Validation & Approval commands.
+      const vIsApprove = /\bapprove\b/.test(lowerText);
+      const vIsReject  = /\breject\b/.test(lowerText);
+      const vIsRegen   = lowerText.includes('regenerate');
+      const vIsRunVal  = /\bvalidat/.test(lowerText);
+      const vIsTests   = lowerText.includes('test result') || (lowerText.includes('show') && lowerText.includes('test'));
+      const vIsWhyFail = lowerText.includes('why') && (lowerText.includes('fail') || lowerText.includes('validation'));
+      const vIsShow    = lowerText.includes('generated changes') || lowerText.includes('show changes') || lowerText.includes('show diff');
+      const isValidationQuery = vIsApprove || vIsReject || vIsRegen || vIsRunVal || vIsTests || vIsWhyFail || vIsShow;
       const isReferencesQuery = lowerText.includes('referenced') || lowerText.includes('usages of');
       const isImpactQuery = 
         lowerText.includes('if i modify') ||
@@ -196,7 +209,31 @@ Phase 2 is active. I can analyze the opened project structure and explain code e
         lowerText.includes('jwt') ||
         lowerText.includes('flow');
 
-      if (isAgentQuery) {
+      if (isValidationQuery) {
+        const V = typeof Validation !== 'undefined' ? Validation : null;
+        const planId = V ? V.getPlanId() : null;
+        if (!V || (!planId && !vIsRegen)) {
+          _removeLoadingBubble();
+          _addMessage('bot', 'There are no proposed changes yet. Ask me to **add**, **fix**, or **refactor** something first — then I can validate, show results, and approve.');
+        } else if (vIsRegen) {
+          _removeLoadingBubble();
+          _addMessage('bot', '🔄 Regenerating proposed changes…');
+          const bundle = await V.regenerate();
+          if (bundle) _addMessage('bot', _formatAgentResponse(bundle));
+        } else if (vIsApprove) {
+          const res = await V.approve();
+          _removeLoadingBubble();
+          _addMessage('bot', _formatDecisionResponse('approve', res, V.getReport()));
+        } else if (vIsReject) {
+          const res = await V.reject();
+          _removeLoadingBubble();
+          _addMessage('bot', _formatDecisionResponse('reject', res));
+        } else {
+          const report = await V.runValidation(planId);
+          _removeLoadingBubble();
+          _addMessage('bot', _formatValidationResponse(report, { tests: vIsTests, whyFail: vIsWhyFail }));
+        }
+      } else if (isAgentQuery) {
         // Show the Development Plan panel loading state, then run the agent.
         EventBus.emit('agent:trigger', { request: text });
         try {
@@ -707,6 +744,55 @@ ${summary.chains.length > 5 ? `* ... and ${summary.chains.length - 5} more chain
     md += `Passed: ${val.passed || 0} · Warnings: ${val.warnings || 0} · Failed: ${val.failed || 0}\n\n`;
     md += `*(Open the **DEVELOPMENT PLAN** panel in the sidebar and click any change to preview its diff. These changes are proposals only — nothing was written to disk.)*`;
     return md;
+  }
+
+  function _formatValidationResponse(report, opts) {
+    if (!report) return '**Validation Error**: could not produce a report.';
+    opts = opts || {};
+    const passed = report.validation_status === 'PASSED';
+    const icon = passed ? '✅' : '❌';
+    const risk = report.risk || { level: 'Low' };
+    const riskIcon = risk.level === 'High' ? '🔴' : (risk.level === 'Medium' ? '🟡' : '🟢');
+    const st = report.stages || {};
+    const tests = st.tests || { status: 'SKIPPED' };
+
+    if (opts.whyFail) {
+      const errs = report.summary.errors || [];
+      if (passed && !errs.length) return `✅ Validation **PASSED** — there are no errors. ${report.summary.warning_count || 0} warning(s).`;
+      let md = `### ❌ Why validation flagged issues\n\n`;
+      if (errs.length) md += errs.map(e => `* 🔴 ${e}`).join('\n') + '\n\n';
+      if (tests.status === 'FAILED') md += `* 🔴 Tests failed: ${tests.failed} failing\n\n`;
+      md += `Fix these, then ask me to **regenerate** or **run validation** again.`;
+      return md;
+    }
+
+    if (opts.tests) {
+      if (tests.status === 'SKIPPED') return `🧪 **Tests:** no runnable tests were detected in this project, so test execution was skipped.`;
+      if (tests.status === 'TIMEOUT') return `🧪 **Tests:** the run exceeded the time limit and was aborted.`;
+      return `🧪 **Test Results (${tests.framework}):** ${tests.status} — ${tests.passed} passed, ${tests.failed} failed.`;
+    }
+
+    const s = report.summary || {};
+    const stageLine = ['syntax', 'static', 'dependency', 'tests', 'impact']
+      .map(k => `${k}: ${(st[k] || {}).status || '—'}`).join(' · ');
+    let md = `### ${icon} Validation ${report.validation_status}\n\n`;
+    md += `${riskIcon} **Risk: ${risk.level}**  ·  Files: ${s.files_modified}✏️ ${s.files_created}➕ ${s.files_deleted}🗑️\n\n`;
+    md += `**Stages:** ${stageLine}\n\n`;
+    md += `**Errors:** ${s.error_count || 0}  ·  **Warnings:** ${s.warning_count || 0}  ·  **Tests:** ${s.tests}\n\n`;
+    if ((s.errors || []).length) md += (s.errors.slice(0, 5).map(e => `* 🔴 ${e}`).join('\n')) + '\n\n';
+    md += passed
+      ? `Changes look safe. Say **"approve changes"** to record approval (nothing is written to disk), or **"reject changes"** / **"regenerate"**.`
+      : `Validation found blocking issues — resolve them, then **regenerate**. Approval is disabled until it passes.`;
+    md += `\n\n*(See the **VALIDATION & APPROVAL** sidebar panel for the full report and buttons.)*`;
+    return md;
+  }
+
+  function _formatDecisionResponse(kind, res, report) {
+    if (kind === 'approve') {
+      const ready = res && res.ready_to_apply;
+      return `### ✅ Changes Approved\n\nApproval recorded${ready ? ' — **ready for Phase 7 (apply)**' : ''}. **No source files were modified** — actual application happens in a later phase.`;
+    }
+    return `### 🛑 Changes Rejected\n\nThe proposal has been discarded. **No source files were modified.** Ask me to **regenerate** or describe a new change.`;
   }
 
   function runQuickCommand(cmdText) {

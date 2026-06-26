@@ -242,6 +242,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   Search.init();
   Impact.init();
   Agent.init();
+  Validation.init();
 
   // Init layout
   _initResizeHandles();

@@ -183,7 +183,14 @@ const API = (() => {
     providers: () => get('/api/agent/providers')
   };
 
-  // Phase 6: const validate = { ... };
+  // Phase 6: Validation & Approval
+  const validation = {
+    validate: (planId, force = false) => post('/api/validation/validate', { plan_id: planId, force }),
+    report: (planId) => get(`/api/validation/report/${planId}`),
+    approve: (planId) => post('/api/validation/approve', { plan_id: planId }),
+    reject: (planId) => post('/api/validation/reject', { plan_id: planId }),
+    decision: (planId) => get(`/api/validation/decision/${planId}`)
+  };
 
-  return { fs, workspace, terminal, health, analysis, search, impact, agent };
+  return { fs, workspace, terminal, health, analysis, search, impact, agent, validation };
 })();

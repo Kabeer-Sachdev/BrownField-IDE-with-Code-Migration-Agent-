@@ -1,64 +1,44 @@
 """
 Extension Point: Validation Layer
 =====================================
-Phase 6 Integration Point.
+Phase 6 Integration Point — now wired to backend.services.validation_service.
 
-This module will validate proposed code changes by running tests,
-linters, build tools, and other quality checks before presenting
-changes to the developer for approval.
-
-Future capabilities:
-- Automated test execution
-- Lint / static analysis
-- Build validation
-- Security scanning
-- Code style enforcement
-- Regression detection
+Validates proposed (not-yet-applied) code changes by running syntax, static
+analysis, dependency, test, and change-impact checks, then records the user's
+approval decision. Nothing here modifies project source files — application
+happens in Phase 7 (Source Update Engine).
 """
 
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, Optional
+
+from backend.services.validation_service import validation_service
 
 
 class ValidationLayer:
-    """
-    Phase 6 stub: Validation Layer.
-    
-    Replace this stub with the full implementation in Phase 6.
-    """
+    """Thin façade over the Validation & Approval engine (singleton service)."""
 
     def __init__(self):
-        pass
+        self._service = validation_service
 
-    async def validate_changes(
-        self,
-        project_root: str,
-        changed_files: List[str]
-    ) -> Dict[str, Any]:
-        """
-        Run all validation checks on proposed changes.
-        
-        Returns:
-            validation result with pass/fail status, test results,
-            lint errors, and overall risk score.
-        """
-        raise NotImplementedError("ValidationLayer is not yet implemented (Phase 6).")
+    def validate_changes(self, project_root: str, plan_id: str,
+                         force: bool = False) -> Dict[str, Any]:
+        """Run all validation checks on a proposed change bundle (by plan_id)."""
+        return self._service.validate(plan_id, project_root, force=force)
 
-    async def run_tests(
-        self,
-        project_root: str,
-        test_filter: Optional[str] = None
-    ) -> Dict[str, Any]:
-        """Run the project's test suite."""
-        raise NotImplementedError("ValidationLayer is not yet implemented (Phase 6).")
+    def get_report(self, plan_id: str) -> Optional[Dict[str, Any]]:
+        return self._service.get_report(plan_id)
 
-    async def lint(
-        self,
-        project_root: str,
-        file_paths: Optional[List[str]] = None
-    ) -> Dict[str, Any]:
-        """Run linters on specified files or entire project."""
-        raise NotImplementedError("ValidationLayer is not yet implemented (Phase 6).")
+    def approve(self, plan_id: str) -> Dict[str, Any]:
+        """Record approval (stores state only — no file writes)."""
+        return self._service.approve(plan_id)
+
+    def reject(self, plan_id: str) -> Dict[str, Any]:
+        """Record rejection (discards the proposal)."""
+        return self._service.reject(plan_id)
+
+    def get_decision(self, plan_id: str) -> Dict[str, Any]:
+        return self._service.get_decision(plan_id)
 
 
-# Singleton instance — wire up in Phase 6
+# Singleton instance
 validation_layer = ValidationLayer()

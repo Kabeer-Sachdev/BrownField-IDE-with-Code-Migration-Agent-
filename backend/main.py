@@ -78,9 +78,8 @@ from backend.routers import impact     # Phase 4
 app.include_router(impact.router, prefix="/api/impact", tags=["Impact"])
 from backend.routers import agent       # Phase 5
 app.include_router(agent.router, prefix="/api/agent", tags=["Agent"])
-#
-# from backend.routers import validation # Phase 6
-# app.include_router(validation.router, prefix="/api/validation", tags=["Validation"])
+from backend.routers import validation  # Phase 6
+app.include_router(validation.router, prefix="/api/validation", tags=["Validation"])
 
 # ---------------------------------------------------------------------------
 # Health check
