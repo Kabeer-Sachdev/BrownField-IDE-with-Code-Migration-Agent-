@@ -80,7 +80,11 @@ const Validation = (() => {
   async function approve() {
     if (!_planId) return null;
     const res = await API.validation.approve(_planId);
-    if (_report) _report.decision = res.decision;
+    if (_report) {
+      _report.decision = res.decision;
+      _report.next_phase = _report.next_phase || {};
+      _report.next_phase.ready_to_apply = !!res.ready_to_apply;
+    }
     _render();
     EventBus.emit('source:approval', { planId: _planId, ready: !!res.ready_to_apply, request: _request });
     return res;

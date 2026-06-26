@@ -147,7 +147,9 @@ const Helpers = (() => {
       const overlay = el('div', { class: 'modal-overlay', id: 'prompt-modal-overlay' });
       const modal   = el('div', { class: 'modal' });
 
-      const titleEl  = el('div', { class: 'modal-title' }, title);
+      // Title may contain an inline SVG icon — render as HTML (static/trusted).
+      const titleEl  = el('div', { class: 'modal-title' });
+      titleEl.innerHTML = title;
       const labelEl  = el('label', { class: 'input-label' }, label);
       const input    = el('input', { class: 'input', type: 'text', placeholder });
       input.value    = defaultValue;
@@ -183,7 +185,8 @@ const Helpers = (() => {
     return new Promise(resolve => {
       const overlay = el('div', { class: 'modal-overlay', id: 'confirm-modal-overlay' });
       const modal   = el('div', { class: 'modal' });
-      const titleEl = el('div', { class: 'modal-title' }, title);
+      const titleEl = el('div', { class: 'modal-title' });
+      titleEl.innerHTML = title;  // may contain an inline SVG icon (static/trusted)
       const msgEl   = el('p', { style: { color: 'var(--color-text-secondary)', fontSize: 'var(--text-sm)', lineHeight: '1.6' } }, message);
       const actions = el('div', { class: 'modal-actions' });
       const cancelBtn  = el('button', { class: 'btn btn-ghost', onclick: () => { overlay.remove(); resolve(false); } }, 'Cancel');

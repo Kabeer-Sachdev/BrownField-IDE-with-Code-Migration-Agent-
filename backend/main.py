@@ -89,7 +89,7 @@ app.include_router(source.router, prefix="/api/source", tags=["Source Update"])
 
 @app.get("/api/health", tags=["System"])
 async def health():
-    return {"status": "ok", "phase": 4, "name": "Brownfield IDE"}
+    return {"status": "ok", "phase": 7, "name": "Brownfield IDE"}
 
 # ---------------------------------------------------------------------------
 # Static frontend (must be LAST so API routes take precedence)

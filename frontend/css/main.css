@@ -311,7 +311,12 @@ button:focus:not(:focus-visible) { outline: none; }
   gap:         var(--space-2);
 }
 
-.modal-title svg { color: var(--color-accent); }
+.modal-title svg {
+  color: var(--color-accent);
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
 
 .modal-actions {
   display:  flex;

@@ -104,7 +104,7 @@ const ChatPanel = (() => {
     _addMessage('bot', `
 ### Hello! I am your AI Development Assistant.
 
-Phase 2 is active. I can analyze the opened project structure and explain code elements.
+All 7 phases are active — I can analyze, search, assess impact, propose changes, validate them, and (after your approval) apply them to disk.
 
 **Supported Prompts**:
 * **Explain Project**: "Explain this project"
