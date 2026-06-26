@@ -82,6 +82,7 @@ const Validation = (() => {
     const res = await API.validation.approve(_planId);
     if (_report) _report.decision = res.decision;
     _render();
+    EventBus.emit('source:approval', { planId: _planId, ready: !!res.ready_to_apply, request: _request });
     return res;
   }
 
@@ -90,6 +91,7 @@ const Validation = (() => {
     const res = await API.validation.reject(_planId);
     if (_report) _report.decision = res.decision;
     _render();
+    EventBus.emit('source:approval', { planId: _planId, ready: false, request: _request });
     return res;
   }
 

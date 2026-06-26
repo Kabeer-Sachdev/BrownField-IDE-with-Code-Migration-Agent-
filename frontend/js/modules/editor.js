@@ -322,6 +322,29 @@ const Editor = (() => {
     }
   }
 
+  /**
+   * Refresh open editor models from disk for the given paths (used after the
+   * Source Update Engine applies changes). Re-reads content and resets the
+   * dirty baseline; closes models whose files were deleted.
+   */
+  async function refreshOpenFiles(paths) {
+    if (!Array.isArray(paths)) return;
+    for (const path of paths) {
+      const model = _models[path];
+      if (!model) continue;
+      try {
+        const data = await API.fs.readFile(path);
+        if (model.getValue() !== data.content) model.setValue(data.content);
+        model._originalContent = data.content;
+        EventBus.emit('editor:change', { path, isDirty: false });
+      } catch {
+        // File was deleted on disk — drop its tab/model.
+        EventBus.emit('file:close', { path });
+        _closeModel(path);
+      }
+    }
+  }
+
   function _highlightLine(lineNumber) {
     if (!_editor || !lineNumber) return;
     
@@ -359,5 +382,5 @@ const Editor = (() => {
     }, 100);
   }
 
-  return { init, layout, getActiveFilePath, getCursorPosition, openAndHighlight };
+  return { init, layout, getActiveFilePath, getCursorPosition, openAndHighlight, refreshOpenFiles };
 })();

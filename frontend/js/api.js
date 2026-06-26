@@ -192,5 +192,15 @@ const API = (() => {
     decision: (planId) => get(`/api/validation/decision/${planId}`)
   };
 
-  return { fs, workspace, terminal, health, analysis, search, impact, agent, validation };
+  // Phase 7: Source Code Update
+  const source = {
+    apply: (planId, commit = false) => post('/api/source/apply', { plan_id: planId, commit }),
+    undo: () => post('/api/source/undo'),
+    rollback: (operationId) => post('/api/source/rollback', { operation_id: operationId }),
+    history: () => get('/api/source/history'),
+    backups: () => get('/api/source/backups'),
+    gitStatus: () => get('/api/source/git-status')
+  };
+
+  return { fs, workspace, terminal, health, analysis, search, impact, agent, validation, source };
 })();

@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="css/analysis.css" />
   <link rel="stylesheet" href="css/agent.css" />
   <link rel="stylesheet" href="css/validation.css" />
+  <link rel="stylesheet" href="css/source.css" />
 
   <!-- xterm.js -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" />
@@ -251,6 +252,32 @@
           </div>
           <div class="sidebar-section-content" id="validation-panel-content">
             <div style="font-style:italic; color:var(--color-text-muted);">No changes to validate yet</div>
+          </div>
+        </div>
+
+        <!-- SECTION 2.10: SOURCE UPDATE (Phase 7) -->
+        <div class="sidebar-section collapsed" id="section-source">
+          <div class="sidebar-section-header" id="header-source">
+            <span class="section-arrow">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
+            <span class="section-title">SOURCE UPDATE</span>
+          </div>
+          <div class="sidebar-section-content" id="source-panel-content">
+            <div style="font-style:italic; color:var(--color-text-muted);">No approved changes to apply</div>
+          </div>
+        </div>
+
+        <!-- SECTION 2.11: CHANGE HISTORY (Phase 7) -->
+        <div class="sidebar-section collapsed" id="section-history">
+          <div class="sidebar-section-header" id="header-history">
+            <span class="section-arrow">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </span>
+            <span class="section-title">CHANGE HISTORY</span>
+          </div>
+          <div class="sidebar-section-content" id="history-panel-content">
+            <div style="font-style:italic; color:var(--color-text-muted);">No changes applied yet</div>
           </div>
         </div>
 
@@ -488,6 +515,7 @@
 <script src="js/modules/impact.js"></script>
 <script src="js/modules/agent.js"></script>
 <script src="js/modules/validation.js"></script>
+<script src="js/modules/source.js"></script>
 
 <!-- Main entry -->
 <script src="js/app.js"></script>

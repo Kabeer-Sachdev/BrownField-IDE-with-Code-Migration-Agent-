@@ -80,6 +80,8 @@ from backend.routers import agent       # Phase 5
 app.include_router(agent.router, prefix="/api/agent", tags=["Agent"])
 from backend.routers import validation  # Phase 6
 app.include_router(validation.router, prefix="/api/validation", tags=["Validation"])
+from backend.routers import source       # Phase 7
+app.include_router(source.router, prefix="/api/source", tags=["Source Update"])
 
 # ---------------------------------------------------------------------------
 # Health check

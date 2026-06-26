@@ -25,7 +25,7 @@ const ChatPanel = (() => {
           <div class="chat-header-left">
             ${Icons.getUI('bot')}
             <span>AI Assistant</span>
-            <span class="chat-header-badge" style="font-size: 10px; background: rgba(124,58,237,0.15); color: var(--color-text-accent); padding: 1px 4px; border-radius: 2px;">Phase 6</span>
+            <span class="chat-header-badge" style="font-size: 10px; background: rgba(124,58,237,0.15); color: var(--color-text-accent); padding: 1px 4px; border-radius: 2px;">Phase 7</span>
           </div>
           <div class="chat-header-actions">
             <button class="btn-icon btn-ghost" id="btn-chat-clear" title="Clear Chat History" style="padding:4px; border-radius:3px;">
@@ -124,6 +124,9 @@ Phase 2 is active. I can analyze the opened project structure and explain code e
 * "Run validation" · "Show test results" · "Why did validation fail?"
 * "Approve changes" · "Reject changes" · "Regenerate"
 
+**Apply & Undo (Phase 7)** — after approval, write to disk safely:
+* "Apply changes" · "Undo last change" · "Show change history" · "Rollback"
+
 **Quick Commands**:
 * [🔍 Explain Project](cmd:Explain this project)
 * [📄 Explain Current File](cmd:Explain this file)
@@ -190,6 +193,12 @@ Phase 2 is active. I can analyze the opened project structure and explain code e
       const vIsWhyFail = lowerText.includes('why') && (lowerText.includes('fail') || lowerText.includes('validation'));
       const vIsShow    = lowerText.includes('generated changes') || lowerText.includes('show changes') || lowerText.includes('show diff');
       const isValidationQuery = vIsApprove || vIsReject || vIsRegen || vIsRunVal || vIsTests || vIsWhyFail || vIsShow;
+      // Phase 7 — Source update commands.
+      const sIsApply   = /\bapply\b/.test(lowerText) && !lowerText.includes('forgot');
+      const sIsUndo    = lowerText.includes('undo');
+      const sIsHistory = lowerText.includes('change history') || lowerText.includes('show history');
+      const sIsRollbck = lowerText.includes('rollback') || lowerText.includes('roll back') || lowerText.includes('restore previous');
+      const isSourceQuery = sIsApply || sIsUndo || sIsHistory || sIsRollbck;
       const isReferencesQuery = lowerText.includes('referenced') || lowerText.includes('usages of');
       const isImpactQuery = 
         lowerText.includes('if i modify') ||
@@ -209,7 +218,37 @@ Phase 2 is active. I can analyze the opened project structure and explain code e
         lowerText.includes('jwt') ||
         lowerText.includes('flow');
 
-      if (isValidationQuery) {
+      if (isSourceQuery) {
+        const Src = typeof Source !== 'undefined' ? Source : null;
+        if (!Src) {
+          _removeLoadingBubble();
+          _addMessage('bot', 'The source-update module is not available.');
+        } else if (sIsHistory) {
+          const ops = await Src.showHistory();
+          _removeLoadingBubble();
+          _addMessage('bot', _formatHistoryResponse(ops));
+        } else if (sIsUndo) {
+          const res = await Src.undo();
+          _removeLoadingBubble();
+          _addMessage('bot', _formatSourceResponse('undo', res));
+        } else if (sIsRollbck) {
+          // Roll back the most recent applied operation.
+          const ops = await Src.showHistory();
+          const target = (ops || []).find(o => !o.undone);
+          if (!target) { _removeLoadingBubble(); _addMessage('bot', 'There is nothing to roll back.'); }
+          else { const res = await Src.rollback(target.operation_id); _removeLoadingBubble(); _addMessage('bot', _formatSourceResponse('rollback', res)); }
+        } else { // apply
+          const st = Src.getState();
+          if (!st.planId || !st.ready) {
+            _removeLoadingBubble();
+            _addMessage('bot', 'Nothing approved to apply yet. Ask me to make a change, then **run validation** and **approve** it first.');
+          } else {
+            const res = await Src.applyChanges(false);
+            _removeLoadingBubble();
+            _addMessage('bot', _formatSourceResponse('apply', res));
+          }
+        }
+      } else if (isValidationQuery) {
         const V = typeof Validation !== 'undefined' ? Validation : null;
         const planId = V ? V.getPlanId() : null;
         if (!V || (!planId && !vIsRegen)) {
@@ -793,6 +832,45 @@ ${summary.chains.length > 5 ? `* ... and ${summary.chains.length - 5} more chain
       return `### ✅ Changes Approved\n\nApproval recorded${ready ? ' — **ready for Phase 7 (apply)**' : ''}. **No source files were modified** — actual application happens in a later phase.`;
     }
     return `### 🛑 Changes Rejected\n\nThe proposal has been discarded. **No source files were modified.** Ask me to **regenerate** or describe a new change.`;
+  }
+
+  function _formatSourceResponse(kind, res) {
+    if (!res) return '**Source Update Error**: no response.';
+    if (kind === 'apply') {
+      if (res.status === 'SUCCESS') {
+        const a = res.applied || [];
+        let md = `### ✅ Changes Applied\n\n${a.length} file change(s) written to disk and the workspace was refreshed.\n\n`;
+        md += a.slice(0, 10).map(x => `* \`${x.change_type}\` ${x.path.split('/').pop()}`).join('\n');
+        if (res.git && res.git.committed) md += `\n\n📦 Committed to git (\`${res.git.branch}\`).`;
+        md += `\n\n*(Say **"undo last change"** to revert, or **"show change history"**.)*`;
+        return md;
+      }
+      if (res.status === 'NEEDS_REGENERATE') return `### ⚠️ Project Changed\n\n${res.message}\n\n${(res.problems || []).map(p => `* ${p}`).join('\n')}\n\nSay **"regenerate"** to rebuild the changes.`;
+      if (res.status === 'ROLLED_BACK') return `### ↩️ Update Failed — Rolled Back\n\n${res.message}\n\nNo partial changes remain.`;
+      return `### 🛑 Not Applied\n\n${res.message || res.error || 'Apply was blocked.'}`;
+    }
+    if (kind === 'undo') {
+      if (res.status === 'UNDONE') return `### ↩️ Undone\n\nPrevious version restored and the workspace refreshed.`;
+      return `${res.message || 'Nothing to undo.'}`;
+    }
+    if (kind === 'rollback') {
+      if (res.status === 'UNDONE') return `### ↩️ Rolled Back\n\nBackup restored and the workspace refreshed.`;
+      return `${res.message || 'Could not roll back.'}`;
+    }
+    return JSON.stringify(res);
+  }
+
+  function _formatHistoryResponse(ops) {
+    ops = ops || [];
+    if (!ops.length) return 'No changes have been applied yet.';
+    let md = `### 🕑 Change History (${ops.length})\n\n`;
+    ops.slice(0, 10).forEach(op => {
+      const s = op.summary || {};
+      const icon = op.undone ? '↩️' : '✅';
+      md += `* ${icon} **${op.request || '(no request)'}** — ✏️${s.modified || 0} ➕${s.created || 0} 🗑️${s.deleted || 0}${op.undone ? ' _(undone)_' : ''}\n`;
+    });
+    md += `\n*(Use the **CHANGE HISTORY** sidebar panel to roll back any operation, or say **"undo last change"**.)*`;
+    return md;
   }
 
   function runQuickCommand(cmdText) {

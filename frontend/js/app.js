@@ -243,6 +243,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   Impact.init();
   Agent.init();
   Validation.init();
+  Source.init();
 
   // Init layout
   _initResizeHandles();
