@@ -164,9 +164,12 @@ class AnalysisManager:
                     self.processed_files += 1
                     if self.total_files > 0:
                         self.progress = (self.processed_files / self.total_files) * 100
-                    
-                    # Yield execution to event loop to keep IDE UI completely responsive
-                    await asyncio.sleep(0.001)
+
+                    # Periodically yield to the event loop to keep the IDE UI
+                    # responsive (and allow cancellation) without adding a real
+                    # per-file delay. sleep(0) yields without sleeping.
+                    if self.processed_files % 20 == 0:
+                        await asyncio.sleep(0)
 
                 self.files = new_files_data
                 

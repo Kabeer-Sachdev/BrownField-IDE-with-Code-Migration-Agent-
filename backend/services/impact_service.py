@@ -162,44 +162,19 @@ class ImpactService:
                     self.func_dependents[sig] = set()
                     self.func_dependencies[sig] = set()
 
-        # 5. Extract function call relationships via regex token scanner
-        # Read files and scan method bodies for function calls
-        for file_path, file_data in analysis_manager.files.items():
-            full_path = Path(self.project_path) / file_path
-            if not full_path.exists():
-                continue
-            try:
-                with open(full_path, "r", encoding="utf-8", errors="replace") as fh:
-                    lines = fh.readlines()
-                
-                # For each function in this file, check its body text
-                file_funcs = [sig for sig, meta in self.defined_funcs.items() if meta["file"] == file_path]
-                
-                for caller_sig in file_funcs:
-                    caller_meta = self.defined_funcs[caller_sig]
-                    start = caller_meta["line"] - 1
-                    end = caller_meta["line_end"]
-                    body_lines = lines[start:end]
-                    body_content = "".join(body_lines)
+        # Index function names → signatures so call detection is O(tokens) per
+        # body instead of O(all functions) regex scans per body.
+        name_to_sigs: Dict[str, List[str]] = {}
+        for sig, meta in self.defined_funcs.items():
+            name_to_sigs.setdefault(meta["name"], []).append(sig)
 
-                    # Scan for references to all other defined functions in project
-                    for callee_sig, callee_meta in self.defined_funcs.items():
-                        # Don't check call to itself
-                        if caller_sig == callee_sig:
-                            continue
-                        
-                        # Match function name as word token
-                        callee_name = callee_meta["name"]
-                        if re.search(r"\b" + re.escape(callee_name) + r"\b", body_content):
-                            # Record call dependency: caller calls callee
-                            # So caller depends on callee. callee's modification affects caller.
-                            self.func_dependents[callee_sig].add(caller_sig)
-                            self.func_dependencies[caller_sig].add(callee_sig)
-            except Exception as e:
-                logger.error(f"Failed to scan calls for file {file_path}: {e}")
+        # Group function signatures by their defining file (avoids re-scanning
+        # the full defined_funcs map once per file).
+        funcs_by_file: Dict[str, List[str]] = {}
+        for sig, meta in self.defined_funcs.items():
+            funcs_by_file.setdefault(meta["file"], []).append(sig)
 
-        # 6. Trace class references/instantiations
-        # If Class B instantiates or references Class A in its methods
+        # 5 & 6. Single read per file: extract function-call and class-reference edges.
         for file_path, file_data in analysis_manager.files.items():
             full_path = Path(self.project_path) / file_path
             if not full_path.exists():
@@ -207,19 +182,34 @@ class ImpactService:
             try:
                 with open(full_path, "r", encoding="utf-8", errors="replace") as fh:
                     content = fh.read()
-                
-                # Check for other defined classes referenced in this file
-                for target_cls in self.defined_classes.keys():
-                    target_meta = self.defined_classes[target_cls]
-                    # If this file references the class and it's not where the class is defined
-                    if target_meta["file"] != file_path and re.search(r"\b" + re.escape(target_cls) + r"\b", content):
-                        # Find all classes defined in the referencing file
-                        referencing_classes = [c["name"] for c in file_data.get("classes", [])]
-                        for ref_cls in referencing_classes:
-                            self.class_dependents[target_cls].add(ref_cls)
-                            self.class_dependencies[ref_cls].add(target_cls)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.error(f"Failed to read file {file_path} for graph: {e}")
+                continue
+
+            lines = content.splitlines(keepends=True)
+
+            # 5. Function calls — tokenize each function body once, then look up
+            #    matching callee signatures by name.
+            for caller_sig in funcs_by_file.get(file_path, []):
+                caller_meta = self.defined_funcs[caller_sig]
+                start = max(0, caller_meta["line"] - 1)
+                end = caller_meta["line_end"]
+                body_content = "".join(lines[start:end])
+                for token in set(re.findall(r"\b\w+\b", body_content)):
+                    for callee_sig in name_to_sigs.get(token, ()):
+                        if callee_sig == caller_sig:
+                            continue
+                        self.func_dependents[callee_sig].add(caller_sig)
+                        self.func_dependencies[caller_sig].add(callee_sig)
+
+            # 6. Class references/instantiations — tokenize the whole file once.
+            file_tokens = set(re.findall(r"\b\w+\b", content))
+            referencing_classes = [c["name"] for c in file_data.get("classes", [])]
+            for target_cls, target_meta in self.defined_classes.items():
+                if target_meta["file"] != file_path and target_cls in file_tokens:
+                    for ref_cls in referencing_classes:
+                        self.class_dependents[target_cls].add(ref_cls)
+                        self.class_dependencies[ref_cls].add(target_cls)
 
         # 7. Check for circular dependencies at file level
         self._detect_circular_dependencies()

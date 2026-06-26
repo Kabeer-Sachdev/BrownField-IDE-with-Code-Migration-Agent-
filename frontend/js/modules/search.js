@@ -100,19 +100,24 @@ const Search = (() => {
 
     const statsSummary = `Found: ${statsText.join(', ') || '0 results'}`;
 
-    // Renders result list
+    // Renders result list. All code-derived text is HTML-escaped, and navigation
+    // targets are carried via data-* attributes (no inline JS string injection).
+    const esc = Helpers.escapeHtml;
     const cardsHtml = results.map(res => {
-      const type = res.type || 'file';
-      const fileText = res.line > 1 ? `${res.file} : Line ${res.line}` : res.file;
+      const type = esc(res.type || 'file');
+      const name = esc(res.name || '');
+      const reason = esc(res.reason || '');
+      const file = res.file || '';
+      const fileText = esc(res.line > 1 ? `${file} : Line ${res.line}` : file);
       const scorePct = res.score ? `Score: ${Math.round(res.score)}` : '';
-      
+
       return `
-        <div class="search-result-card" onclick="Search.navigateToResult('${res.file.replace(/\\/g, '\\\\')}', ${res.line})">
+        <div class="search-result-card" data-file="${esc(file)}" data-line="${res.line || 1}">
           <div class="search-result-header">
-            <span class="search-result-title" title="${res.name}">${res.name}</span>
+            <span class="search-result-title" title="${name}">${name}</span>
             <span class="search-result-badge ${type}">${type}</span>
           </div>
-          <div class="search-result-reason" title="${res.reason}">${res.reason}</div>
+          <div class="search-result-reason" title="${reason}">${reason}</div>
           <div class="search-result-meta">
             <span style="max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${fileText}">${fileText}</span>
             ${scorePct ? `<span style="color:var(--color-text-cyan); font-weight:bold;">${scorePct}</span>` : ''}
@@ -122,9 +127,15 @@ const Search = (() => {
     }).join('');
 
     container.innerHTML = `
-      <div class="search-stats-summary">${statsSummary}</div>
+      <div class="search-stats-summary">${esc(statsSummary)}</div>
       <div class="search-results-list">${cardsHtml}</div>
     `;
+
+    container.querySelectorAll('.search-result-card').forEach(card => {
+      card.addEventListener('click', () => {
+        navigateToResult(card.dataset.file, parseInt(card.dataset.line, 10) || 1);
+      });
+    });
   }
 
   function _renderError(msg) {

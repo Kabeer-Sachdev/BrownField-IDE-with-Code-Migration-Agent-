@@ -44,7 +44,14 @@ class JavaScriptParser(LanguageParser):
         for idx, line in enumerate(lines):
             line_num = idx + 1
             stripped = line.strip()
-            
+
+            # Per-iteration match state. These are referenced by the docstring-reset
+            # check at the end of the loop, so they must always be defined even when
+            # the corresponding branch below isn't taken.
+            method_match = None
+            func_match = None
+            arrow_match = None
+
             # 1. Parse comments (Block comments /* ... */ and Single-line //)
             if in_comment:
                 if "*/" in stripped:

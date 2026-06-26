@@ -174,16 +174,21 @@ const Impact = (() => {
     const container = document.getElementById('impact-panel-content');
     if (!container) return;
 
+    const esc = Helpers.escapeHtml;
     const summary = data.summary || {};
     const risk = summary.risk || { level: 'Low', explanation: 'No risk recorded.' };
-    
-    // Risk classes
-    const riskClass = risk.level.toLowerCase();
-    const riskPill = `<span class="risk-badge ${riskClass}">● ${risk.level} Risk</span>`;
 
-    // Target information header
-    const targetTypeBadge = `<span class="search-result-badge ${data.type}" style="margin-left: 5px;">${data.type}</span>`;
-    
+    // Escape code-derived values used below.
+    const targetFull = esc(data.target || '');
+    const targetShort = esc((data.target || '').split('/').pop());
+    const typeEsc = esc(data.type || '');
+    const riskLevel = esc(risk.level || 'Low');
+    const riskExplanation = esc(risk.explanation || '');
+
+    // Risk classes
+    const riskClass = (risk.level || 'low').toLowerCase();
+    const riskPill = `<span class="risk-badge ${riskClass}">● ${riskLevel} Risk</span>`;
+
     // Generate lists
     const filesList = _renderItemsList(summary.files, 'file');
     const classesList = _renderItemsList(summary.classes, 'class');
@@ -193,16 +198,16 @@ const Impact = (() => {
     container.innerHTML = `
       <div class="impact-summary-card">
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <div style="font-weight:var(--font-weight-semibold); color:var(--color-text-primary); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:140px;" title="${data.target}">
-            ${data.target.split('/').pop()}
+          <div style="font-weight:var(--font-weight-semibold); color:var(--color-text-primary); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:140px;" title="${targetFull}">
+            ${targetShort}
           </div>
           ${riskPill}
         </div>
         <div style="font-size:10px; color:var(--color-text-muted); margin-top:2px;">
-          Type: <span style="text-transform:uppercase; font-weight:bold; color:var(--color-text-accent);">${data.type}</span>
+          Type: <span style="text-transform:uppercase; font-weight:bold; color:var(--color-text-accent);">${typeEsc}</span>
         </div>
         <div style="font-size:11px; color:var(--color-text-secondary); margin-top:4px; line-height:1.4; border-top:1px dashed var(--color-border); padding-top:6px;">
-          ${risk.explanation}
+          ${riskExplanation}
         </div>
         
         <button class="btn btn-primary" id="btn-show-graph-canvas" style="font-size:11px; padding:6px; margin-top: var(--space-2); width:100%; display:flex; align-items:center; justify-content:center; gap:6px;">
@@ -240,6 +245,13 @@ const Impact = (() => {
       </div>
     `;
 
+    // Bind affected-item navigation (data-nav-file → open + highlight)
+    container.querySelectorAll('.impact-item-link[data-nav-file]').forEach(link => {
+      link.addEventListener('click', () => {
+        if (typeof Search !== 'undefined') Search.navigateToResult(link.dataset.navFile, 1);
+      });
+    });
+
     // Bind visualize button
     document.getElementById('btn-show-graph-canvas')?.addEventListener('click', async () => {
       // Show container FIRST so vis.js has a visible element to render into
@@ -256,26 +268,24 @@ const Impact = (() => {
     if (!items || items.length === 0) {
       return `<div style="font-style:italic; color:var(--color-text-muted); font-size:10px; padding: 4px;">None affected</div>`;
     }
+    const esc = Helpers.escapeHtml;
     return items.map(item => {
-      const cleanName = item.split('::').pop().split('/').pop();
-      const tooltip = item;
-      
-      // Determine click navigate target
-      let clickAttr = '';
+      const cleanName = esc(item.split('::').pop().split('/').pop());
+      const tooltip = esc(item);
+
+      // Resolve a navigable file path (data-* attribute, bound after render).
+      let navFile = '';
       if (type === 'file') {
-        clickAttr = `onclick="Search.navigateToResult('${item.replace(/\\/g, '\\\\')}', 1)"`;
+        navFile = item;
       } else if (type === 'function') {
         // signature holds path: e.g. "path/to/file.py::ClassName::func_name"
-        const parts = item.split('::');
-        const filepath = parts[0];
-        clickAttr = `onclick="Search.navigateToResult('${filepath.replace(/\\/g, '\\\\')}', 1)"`;
-      } else {
-        clickAttr = ''; // fallback
+        navFile = item.split('::')[0];
       }
+      const navAttr = navFile ? ` data-nav-file="${esc(navFile)}"` : '';
 
       return `
-        <a class="impact-item-link" ${clickAttr} title="${tooltip}">
-          <span style="font-size:10px;">${Icons.getUI('chevron_right')}</span>
+        <a class="impact-item-link"${navAttr} title="${tooltip}">
+          <span style="font-size:10px;">${Icons.getUI('chevronRight')}</span>
           <span style="text-overflow:ellipsis; overflow:hidden; white-space:nowrap;">${cleanName}</span>
         </a>
       `;

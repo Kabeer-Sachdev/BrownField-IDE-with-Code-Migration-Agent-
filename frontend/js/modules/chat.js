@@ -89,6 +89,15 @@ const ChatPanel = (() => {
         _addSystemWelcome();
       });
     }
+
+    // Delegated link handling for rendered bot markdown (file:///, cmd:, urls).
+    const messagesContainer = document.getElementById('chat-messages-container');
+    if (messagesContainer) {
+      messagesContainer.addEventListener('click', e => {
+        const anchor = e.target.closest('a[data-chat-link]');
+        if (anchor) handleLinkClick(e, anchor.dataset.chatLink);
+      });
+    }
   }
 
   function _addSystemWelcome() {
@@ -107,12 +116,10 @@ Phase 2 is active. I can analyze the opened project structure and explain code e
 *Tip: If you ask to explain "this file", "this class" or "this function", I will read your active tab and cursor location in Monaco!*
 
 **Quick Commands**:
-<div style="display:flex; flex-direction:column; gap:6px; margin-top:10px;">
-  <button class="btn btn-ghost" style="font-size:11px; padding:4px 8px; justify-content:flex-start;" onclick="ChatPanel.runQuickCommand('Explain this project')">🔍 Explain Project</button>
-  <button class="btn btn-ghost" style="font-size:11px; padding:4px 8px; justify-content:flex-start;" onclick="ChatPanel.runQuickCommand('Explain this file')">📄 Explain Current File</button>
-  <button class="btn btn-ghost" style="font-size:11px; padding:4px 8px; justify-content:flex-start;" onclick="ChatPanel.runQuickCommand('Explain this class')">🧱 Explain Selected Class</button>
-  <button class="btn btn-ghost" style="font-size:11px; padding:4px 8px; justify-content:flex-start;" onclick="ChatPanel.runQuickCommand('Explain this function')">⚙️ Explain Selected Function</button>
-</div>
+* [🔍 Explain Project](cmd:Explain this project)
+* [📄 Explain Current File](cmd:Explain this file)
+* [🧱 Explain Selected Class](cmd:Explain this class)
+* [⚙️ Explain Selected Function](cmd:Explain this function)
     `);
   }
 
@@ -314,8 +321,13 @@ Phase 2 is active. I can analyze the opened project structure and explain code e
     html = html.replace(/^## (.*$)/gim, '<h2>$1</h2>');
     html = html.replace(/^# (.*$)/gim, '<h1>$1</h1>');
     
-    // Links (file:/// absolute paths or standard urls)
-    html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" onclick="ChatPanel.handleLinkClick(event, \'$2\')">$1</a>');
+    // Links (file:/// absolute paths, cmd: quick-commands, or standard urls).
+    // The URL is carried in a data-* attribute and handled via delegation in
+    // _bindEvents — this avoids inline-onclick string-injection from URLs.
+    html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (match, text, url) => {
+      const safeUrl = url.replace(/"/g, '&quot;');
+      return `<a href="${safeUrl}" data-chat-link="${safeUrl}" target="_blank" rel="noopener">${text}</a>`;
+    });
     
     // Bullet points (replacing lines starting with - or *)
     html = html.replace(/^\s*[-*]\s+(.*$)/gim, '<li>$1</li>');
@@ -350,6 +362,12 @@ Phase 2 is active. I can analyze the opened project structure and explain code e
 
   // Exposed handles for global actions
   function handleLinkClick(event, url) {
+    // Quick-command links (e.g. "cmd:Explain this project")
+    if (url.startsWith('cmd:')) {
+      event.preventDefault();
+      runQuickCommand(url.substring(4));
+      return;
+    }
     if (url.startsWith('file:///')) {
       event.preventDefault();
       

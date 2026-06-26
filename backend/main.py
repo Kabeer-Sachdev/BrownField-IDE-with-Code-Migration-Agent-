@@ -35,7 +35,7 @@ app = FastAPI(
     title="Brownfield IDE API",
     description=(
         "Backend API for the Brownfield Development Environment. "
-        "Phase 1: IDE Foundation."
+        "Phases 1-4: IDE Foundation, Analysis, Search, Impact."
     ),
     version="1.0.0",
     docs_url="/api/docs",
@@ -50,7 +50,10 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    # NOTE: wildcard origins are incompatible with credentialed requests
+    # (browsers reject "*" + credentials). The frontend is served same-origin
+    # and sends no credentials, so this stays False.
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -85,7 +88,7 @@ app.include_router(impact.router, prefix="/api/impact", tags=["Impact"])
 
 @app.get("/api/health", tags=["System"])
 async def health():
-    return {"status": "ok", "phase": 1, "name": "Brownfield IDE"}
+    return {"status": "ok", "phase": 4, "name": "Brownfield IDE"}
 
 # ---------------------------------------------------------------------------
 # Static frontend (must be LAST so API routes take precedence)
@@ -110,10 +113,12 @@ else:
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
+    # Log the full traceback server-side, but don't leak internal details
+    # (exception messages can expose absolute paths, etc.) to the client.
     logger.error(f"Unhandled error on {request.url}: {exc}", exc_info=True)
     return JSONResponse(
         status_code=500,
-        content={"success": False, "error": "Internal server error", "detail": str(exc)},
+        content={"success": False, "error": "Internal server error"},
     )
 
 

@@ -285,10 +285,14 @@ async def extract_zip(zip_bytes_path: str, destination_dir: Optional[str] = None
     dest.mkdir(parents=True, exist_ok=True)
 
     with zipfile.ZipFile(str(zip_path), "r") as zf:
-        # Zip-slip protection
+        # Zip-slip protection — verify each member resolves to a path *inside*
+        # dest. Uses relative_to (not a string-prefix check, which would treat
+        # "/a/proj-evil" as inside "/a/proj").
         for member in zf.namelist():
             member_path = (dest / member).resolve()
-            if not str(member_path).startswith(str(dest)):
+            try:
+                member_path.relative_to(dest)
+            except ValueError:
                 raise ValueError(f"Zip-slip detected: {member}")
         # Stream extraction member by member
         for member in zf.infolist():

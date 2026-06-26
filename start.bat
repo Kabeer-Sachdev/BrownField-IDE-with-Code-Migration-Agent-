@@ -15,7 +15,17 @@ if errorlevel 1 (
     exit /b 1
 )
 
-REM Create venv if it doesn't exist
+REM Validate existing venv — a venv copied from another machine points at a
+REM Python path that no longer exists, so test that it actually runs.
+if exist "venv\Scripts\python.exe" (
+    "venv\Scripts\python.exe" --version >nul 2>&1
+    if errorlevel 1 (
+        echo [WARN] Existing virtual environment is broken. Recreating...
+        rmdir /s /q venv
+    )
+)
+
+REM Create venv if it doesn't exist (or was just removed)
 if not exist "venv\Scripts\python.exe" (
     echo [INFO] Creating virtual environment...
     python -m venv venv
