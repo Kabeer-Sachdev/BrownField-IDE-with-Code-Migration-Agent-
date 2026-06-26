@@ -1,0 +1,641 @@
+/**
+ * chat.js — AI Chat Panel (Phase 2).
+ *
+ * Implements the functional chat panel client. Connects user prompts to the
+ * backend analysis engine, parses queries for context, and handles markdown rendering.
+ */
+
+const ChatPanel = (() => {
+  let _messages = [];
+
+  function init() {
+    _render();
+    _bindEvents();
+    _addSystemWelcome();
+  }
+
+  function _render() {
+    const container = document.getElementById('chat-panel');
+    if (!container) return;
+
+    container.innerHTML = `
+      <div class="chat-container">
+        <!-- Header -->
+        <div class="chat-header">
+          <div class="chat-header-left">
+            ${Icons.getUI('bot')}
+            <span>AI Assistant</span>
+            <span class="chat-header-badge" style="font-size: 10px; background: rgba(124,58,237,0.15); color: var(--color-text-accent); padding: 1px 4px; border-radius: 2px;">Phase 2</span>
+          </div>
+          <div class="chat-header-actions">
+            <button class="btn-icon btn-ghost" id="btn-chat-clear" title="Clear Chat History" style="padding:4px; border-radius:3px;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13">
+                <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Messages stream -->
+        <div class="chat-messages" id="chat-messages-container"></div>
+
+        <!-- Input Bar -->
+        <div class="chat-input-wrapper">
+          <div class="chat-text-area-box">
+            <textarea
+              class="chat-textarea"
+              id="chat-user-input"
+              placeholder="Ask me to explain project, file, class..."
+              rows="1"
+            ></textarea>
+            <button class="chat-send-btn" id="btn-chat-send" title="Send Message">
+              ${Icons.getUI('send')}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function _bindEvents() {
+    const textarea = document.getElementById('chat-user-input');
+    const sendBtn = document.getElementById('btn-chat-send');
+    const clearBtn = document.getElementById('btn-chat-clear');
+
+    if (textarea) {
+      // Auto-resize textarea row count
+      textarea.addEventListener('input', () => {
+        textarea.style.height = 'auto';
+        textarea.style.height = textarea.scrollHeight + 'px';
+      });
+
+      // Submit on Enter (Shift+Enter for newline)
+      textarea.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          _sendMessage();
+        }
+      });
+    }
+
+    if (sendBtn) {
+      sendBtn.addEventListener('click', _sendMessage);
+    }
+
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        _messages = [];
+        _renderMessages();
+        _addSystemWelcome();
+      });
+    }
+  }
+
+  function _addSystemWelcome() {
+    _addMessage('bot', `
+### Hello! I am your AI Development Assistant.
+
+Phase 2 is active. I can analyze the opened project structure and explain code elements.
+
+**Supported Prompts**:
+* **Explain Project**: "Explain this project"
+* **Explain Module**: "Explain this module" or "Explain module [name]"
+* **Explain File**: "Explain this file" or "Explain file [path]"
+* **Explain Class**: "Explain this class" or "Explain class [name]"
+* **Explain Function**: "Explain this function" or "Explain function [name]"
+
+*Tip: If you ask to explain "this file", "this class" or "this function", I will read your active tab and cursor location in Monaco!*
+
+**Quick Commands**:
+<div style="display:flex; flex-direction:column; gap:6px; margin-top:10px;">
+  <button class="btn btn-ghost" style="font-size:11px; padding:4px 8px; justify-content:flex-start;" onclick="ChatPanel.runQuickCommand('Explain this project')">🔍 Explain Project</button>
+  <button class="btn btn-ghost" style="font-size:11px; padding:4px 8px; justify-content:flex-start;" onclick="ChatPanel.runQuickCommand('Explain this file')">📄 Explain Current File</button>
+  <button class="btn btn-ghost" style="font-size:11px; padding:4px 8px; justify-content:flex-start;" onclick="ChatPanel.runQuickCommand('Explain this class')">🧱 Explain Selected Class</button>
+  <button class="btn btn-ghost" style="font-size:11px; padding:4px 8px; justify-content:flex-start;" onclick="ChatPanel.runQuickCommand('Explain this function')">⚙️ Explain Selected Function</button>
+</div>
+    `);
+  }
+
+  function _addMessage(sender, text) {
+    _messages.push({ sender, text });
+    _renderMessages();
+    _scrollToBottom();
+  }
+
+  function _renderMessages() {
+    const container = document.getElementById('chat-messages-container');
+    if (!container) return;
+
+    container.innerHTML = _messages.map(msg => `
+      <div class="chat-bubble ${msg.sender}">
+        ${msg.sender === 'bot' ? _markdownToHtml(msg.text) : Helpers.escapeHtml(msg.text)}
+      </div>
+    `).join('');
+  }
+
+  function _scrollToBottom() {
+    const container = document.getElementById('chat-messages-container');
+    if (container) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }
+
+  async function _sendMessage() {
+    const textarea = document.getElementById('chat-user-input');
+    if (!textarea) return;
+
+    const text = textarea.value.trim();
+    if (!text) return;
+
+    // Add user message to chat UI
+    _addMessage('user', text);
+    
+    // Reset textarea
+    textarea.value = '';
+    textarea.style.height = 'auto';
+
+    // Show loading bubble
+    _showLoadingBubble();
+
+    try {
+      const lowerText = text.toLowerCase();
+      const isReferencesQuery = lowerText.includes('referenced') || lowerText.includes('usages of');
+      const isImpactQuery = 
+        lowerText.includes('if i modify') ||
+        lowerText.includes('if i change') ||
+        lowerText.includes('if i update') ||
+        lowerText.includes('what depends on') ||
+        lowerText.includes('what will break') ||
+        lowerText.includes('what will be affected') ||
+        (lowerText.includes('changes') && (lowerText.includes('what') || lowerText.includes('which')));
+      const isSearchQuery = 
+        lowerText.includes('where is') || 
+        lowerText.startsWith('find ') || 
+        lowerText.startsWith('search ') || 
+        lowerText.includes('show files') || 
+        lowerText.includes('show apis') || 
+        lowerText.includes('show endpoints') || 
+        lowerText.includes('jwt') ||
+        lowerText.includes('flow');
+
+      if (isReferencesQuery) {
+        const symbol = _extractReferenceSymbol(text);
+        const data = await API.search.references(symbol);
+        _removeLoadingBubble();
+        _addMessage('bot', _formatReferencesResponse(symbol, data));
+      } else if (isImpactQuery) {
+        const { type, target } = _parseImpactTarget(text);
+        // Emitting triggers sidebar rendering and vis.js dependency highlights
+        EventBus.emit('impact:trigger', { type, target });
+
+        const data = await API.impact.analyze(type, target);
+        _removeLoadingBubble();
+        _addMessage('bot', _formatImpactResponse(target, data));
+      } else if (isSearchQuery) {
+        // Trigger sidebar search results panel in parallel
+        EventBus.emit('search:trigger', { query: text });
+        
+        const data = await API.search.query(text);
+        _removeLoadingBubble();
+        _addMessage('bot', _formatSearchResponse(text, data));
+      } else {
+        const { scope, target } = _parsePrompt(text);
+        const activeFile = typeof Editor !== 'undefined' ? Editor.getActiveFilePath() : null;
+        const cursor = typeof Editor !== 'undefined' ? Editor.getCursorPosition() : null;
+        const cursorLine = cursor ? cursor.lineNumber : null;
+
+        const response = await API.analysis.explain(
+          scope,
+          target,
+          activeFile,
+          cursorLine
+        );
+
+        _removeLoadingBubble();
+        _addMessage('bot', response.explanation);
+      }
+    } catch (err) {
+      _removeLoadingBubble();
+      _addMessage('bot', `**Error**: ${err.message}`);
+    }
+  }
+
+  function _showLoadingBubble() {
+    const container = document.getElementById('chat-messages-container');
+    if (!container) return;
+
+    const loadingBubble = document.createElement('div');
+    loadingBubble.className = 'chat-bubble bot loading-bubble';
+    loadingBubble.id = 'chat-loading-bubble';
+    loadingBubble.innerHTML = `
+      <div class="dot-pulse"></div>
+      <div class="dot-pulse"></div>
+      <div class="dot-pulse"></div>
+    `;
+    container.appendChild(loadingBubble);
+    _scrollToBottom();
+  }
+
+  function _removeLoadingBubble() {
+    const bubble = document.getElementById('chat-loading-bubble');
+    if (bubble) bubble.remove();
+  }
+
+  function _parsePrompt(prompt) {
+    const p = prompt.toLowerCase().trim();
+    
+    let scope = 'project';
+    let target = '';
+
+    // Check for explicit "class"
+    if (p.includes('class')) {
+      scope = 'class';
+      target = _extractTargetName(p, 'class');
+    }
+    // Check for explicit "function" or "method"
+    else if (p.includes('function') || p.includes('method')) {
+      scope = 'function';
+      target = _extractTargetName(p, 'function') || _extractTargetName(p, 'method');
+    }
+    // Check for explicit "file"
+    else if (p.includes('file')) {
+      scope = 'file';
+      target = _extractTargetName(p, 'file');
+    }
+    // Check for explicit "module"
+    else if (p.includes('module')) {
+      scope = 'module';
+      target = _extractTargetName(p, 'module');
+    }
+    // General fallback
+    else if (p.startsWith('explain ')) {
+      // e.g. "explain auth" -> check if X is class/function/module
+      const rest = prompt.substring(8).trim();
+      const restClean = rest.toLowerCase().replace(/^this\s+/, '').replace(/^the\s+/, '').trim();
+      if (restClean === 'project' || restClean === 'codebase') {
+        scope = 'project';
+        target = '';
+      } else {
+        scope = 'class'; // Default attempt, service resolves intelligently
+        target = rest;
+      }
+    }
+
+    return { scope, target };
+  }
+
+  function _extractTargetName(promptLower, keyword) {
+    // e.g. "explain class AnalysisManager" or "explain the class AnalysisManager"
+    const regex = new RegExp(`(?:${keyword})\\s+(?:the\\s+)?([a-zA-Z0-9_/\\\\.\\-]+)`, 'i');
+    const match = promptLower.match(regex);
+    return match ? match[1].trim() : '';
+  }
+
+  function _markdownToHtml(md) {
+    if (!md) return '';
+    let html = md;
+    
+    // Escape HTML to prevent injection
+    html = html
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+      
+    // Code blocks
+    html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (match, lang, code) => {
+      return `<pre><code class="language-${lang}">${code.trim()}</code></pre>`;
+    });
+    
+    // Inline code
+    html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+    
+    // Headers
+    html = html.replace(/^### (.*$)/gim, '<h3>$1</h3>');
+    html = html.replace(/^## (.*$)/gim, '<h2>$1</h2>');
+    html = html.replace(/^# (.*$)/gim, '<h1>$1</h1>');
+    
+    // Links (file:/// absolute paths or standard urls)
+    html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" onclick="ChatPanel.handleLinkClick(event, \'$2\')">$1</a>');
+    
+    // Bullet points (replacing lines starting with - or *)
+    html = html.replace(/^\s*[-*]\s+(.*$)/gim, '<li>$1</li>');
+    
+    // Group contiguous <li> elements into <ul>
+    // A simple parser to wrap list items with ul/ol
+    let inList = false;
+    const lines = html.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].startsWith('<li>')) {
+        if (!inList) {
+          lines[i] = '<ul>' + lines[i];
+          inList = true;
+        }
+      } else {
+        if (inList) {
+          lines[i-1] = lines[i-1] + '</ul>';
+          inList = false;
+        }
+      }
+    }
+    if (inList) {
+      lines[lines.length - 1] = lines[lines.length - 1] + '</ul>';
+    }
+    html = lines.join('\n');
+    
+    // Paragraphs
+    html = html.replace(/\n\n/g, '<br><br>');
+    
+    return html;
+  }
+
+  // Exposed handles for global actions
+  function handleLinkClick(event, url) {
+    if (url.startsWith('file:///')) {
+      event.preventDefault();
+      
+      // Separate base URL from line number hash
+      let parts = url.split('#');
+      let baseUri = parts[0];
+      let hash = parts[1] || '';
+      let lineNumber = null;
+      if (hash) {
+        const numMatch = hash.match(/\d+/);
+        if (numMatch) {
+          lineNumber = parseInt(numMatch[0], 10);
+        }
+      }
+      
+      // Extract file path from URL (remove file:///)
+      let filePath = decodeURIComponent(baseUri.substring(8));
+      
+      // Clean up Windows absolute path formatting (e.g. /C:/ -> C:/)
+      if (filePath.startsWith('/') && filePath[2] === ':') {
+        filePath = filePath.substring(1);
+      }
+      
+      const projectRoot = WorkspaceState.get().projectPath;
+      if (projectRoot) {
+        const rootNormalized = projectRoot.replace(/\\/g, '/').toLowerCase();
+        const fileNormalized = filePath.replace(/\\/g, '/').toLowerCase();
+        
+        if (fileNormalized.startsWith(rootNormalized)) {
+          let relPath = filePath.substring(projectRoot.length).replace(/\\/g, '/');
+          if (relPath.startsWith('/')) relPath = relPath.substring(1);
+          
+          if (typeof Editor !== 'undefined') {
+            Editor.openAndHighlight(relPath, lineNumber);
+          }
+        }
+      }
+    }
+  }
+
+  function _extractReferenceSymbol(text) {
+    // Check for backticks first
+    const tickMatch = text.match(/`([^`]+)`/);
+    if (tickMatch) return tickMatch[1].trim();
+
+    // Check for double/single quotes
+    const quoteMatch = text.match(/['"]([^'"]+)['"]/);
+    if (quoteMatch) return quoteMatch[1].trim();
+
+    const lower = text.toLowerCase();
+    if (lower.includes('usages of')) {
+      const idx = lower.indexOf('usages of');
+      const rest = text.substring(idx + 9).trim();
+      const words = rest.split(/\s+/);
+      if (words.length > 0) return words[0].replace(/[.,\/#!$%\^&\*;:{}=\-_`~()]/g,"");
+    }
+    if (lower.includes('referenced')) {
+      const idx = lower.indexOf('referenced');
+      const before = text.substring(0, idx).trim();
+      const words = before.split(/\s+/);
+      for (let i = words.length - 1; i >= 0; i--) {
+        const cleanWord = words[i].replace(/[.,\/#!$%\^&\*;:{}=\-_`~()]/g,"").trim();
+        if (cleanWord && !['where', 'is', 'the', 'in', 'are', 'referenced', 'to', 'for', 'of', 'a', 'an'].includes(cleanWord.toLowerCase())) {
+          return cleanWord;
+        }
+      }
+    }
+    const words = text.trim().split(/\s+/);
+    return words[words.length - 1].replace(/[.,\/#!$%\^&\*;:{}=\-_`~()]/g,"");
+  }
+
+  function _formatSearchResponse(query, data) {
+    const results = data.results || [];
+    const stats = data.stats || {};
+    
+    if (results.length === 0) {
+      return `No results found for search query: **"${query}"**`;
+    }
+    
+    const projectRoot = WorkspaceState.get().projectPath || '';
+    const rootNormalized = projectRoot.replace(/\\/g, '/');
+    
+    let responseMarkdown = `### Search Results for **"${query}"**\n\n`;
+    responseMarkdown += `Found **${stats.total}** match${stats.total !== 1 ? 'es' : ''} across codebase:\n`;
+    
+    const statsText = [];
+    if (stats.files > 0) statsText.push(`**${stats.files}** file${stats.files > 1 ? 's' : ''}`);
+    if (stats.classes > 0) statsText.push(`**${stats.classes}** class${stats.classes > 1 ? 'es' : ''}`);
+    if (stats.functions > 0) statsText.push(`**${stats.functions}** function${stats.functions > 1 ? 's' : ''}`);
+    if (stats.apis > 0) statsText.push(`**${stats.apis}** API${stats.apis > 1 ? 's' : ''}`);
+    
+    if (statsText.length > 0) {
+      responseMarkdown += `(${statsText.join(', ')})\n\n`;
+    } else {
+      responseMarkdown += `\n`;
+    }
+    
+    const topResults = results.slice(0, 10);
+    topResults.forEach((res, index) => {
+      const absPath = rootNormalized + '/' + res.file;
+      const linkUrl = `file:///${absPath}#L${res.line}`;
+      const typeEmoji = {
+        'file': '📄',
+        'class': '🧱',
+        'function': '⚙️',
+        'api': '🌐'
+      }[res.type] || '📄';
+      
+      responseMarkdown += `${index + 1}. ${typeEmoji} **${res.name}** (${res.type})\n`;
+      responseMarkdown += `   * Location: [${res.file}:${res.line}](${linkUrl})\n`;
+      if (res.reason) {
+        responseMarkdown += `   * Description: ${res.reason}\n`;
+      }
+      responseMarkdown += `\n`;
+    });
+    
+    if (results.length > 10) {
+      responseMarkdown += `*...and ${results.length - 10} more results visible in the **SEARCH RESULTS** explorer panel.*`;
+    }
+    
+    return responseMarkdown;
+  }
+
+  function _formatReferencesResponse(symbol, data) {
+    const incoming = data.incoming || [];
+    const outgoing = data.outgoing || [];
+    const symbolEscaped = Helpers.escapeHtml(symbol);
+    
+    if (incoming.length === 0 && outgoing.length === 0) {
+      return `No references or dependencies found for symbol **"${symbolEscaped}"**.`;
+    }
+    
+    const projectRoot = WorkspaceState.get().projectPath || '';
+    const rootNormalized = projectRoot.replace(/\\/g, '/');
+    
+    let responseMarkdown = `### References for **"${symbolEscaped}"**\n\n`;
+    
+    if (incoming.length > 0) {
+      responseMarkdown += `#### 📥 Incoming Usages (${incoming.length}):\n`;
+      incoming.forEach(inc => {
+        const absPath = rootNormalized + '/' + inc.file;
+        const linkUrl = `file:///${absPath}#L${inc.line}`;
+        responseMarkdown += `* [${inc.file}:${inc.line}](${linkUrl}) — *${inc.reason || inc.name}*\n`;
+      });
+      responseMarkdown += `\n`;
+    } else {
+      responseMarkdown += `#### 📥 Incoming Usages: None found.\n\n`;
+    }
+    
+    if (outgoing.length > 0) {
+      responseMarkdown += `#### 📤 Outgoing Dependencies (${outgoing.length}):\n`;
+      outgoing.forEach(out => {
+        const absPath = rootNormalized + '/' + out.file;
+        const linkUrl = `file:///${absPath}#L${out.line}`;
+        responseMarkdown += `* [${out.file}:${out.line}](${linkUrl}) — *${out.reason || out.name}*\n`;
+      });
+    } else {
+      responseMarkdown += `#### 📤 Outgoing Dependencies: None found.\n`;
+    }
+    return responseMarkdown;
+  }
+
+  function _parseImpactTarget(text) {
+    const clean = text.replace(/[?.,()]/g, ' ').trim();
+    const words = clean.split(/\s+/);
+    
+    let target = "";
+    let type = "unknown";
+    
+    const lowerText = text.toLowerCase();
+    
+    // Check if it matches a file name with extension
+    const fileRegex = /\b[a-zA-Z0-9_\-]+\.(py|js|ts|tsx|java|html|css)\b/;
+    const fileMatch = text.match(fileRegex);
+    if (fileMatch) {
+      return { type: 'file', target: fileMatch[0] };
+    }
+    
+    // Explicit keywords
+    if (lowerText.includes('file ')) {
+      const idx = words.findIndex(w => w.toLowerCase() === 'file');
+      if (idx !== -1 && words[idx + 1]) return { type: 'file', target: words[idx + 1] };
+    }
+    if (lowerText.includes('class ')) {
+      const idx = words.findIndex(w => w.toLowerCase() === 'class');
+      if (idx !== -1 && words[idx + 1]) return { type: 'class', target: words[idx + 1] };
+    }
+    if (lowerText.includes('function ')) {
+      const idx = words.findIndex(w => w.toLowerCase() === 'function');
+      if (idx !== -1 && words[idx + 1]) return { type: 'function', target: words[idx + 1] };
+    }
+    if (lowerText.includes('module ')) {
+      const idx = words.findIndex(w => w.toLowerCase() === 'module');
+      if (idx !== -1 && words[idx + 1]) return { type: 'module', target: words[idx + 1] };
+    }
+    if (lowerText.includes('api ') || lowerText.includes('endpoint ')) {
+      const idx = words.findIndex(w => w.toLowerCase() === 'api' || w.toLowerCase() === 'endpoint');
+      if (idx !== -1 && words[idx + 1]) return { type: 'api', target: words[idx + 1] };
+    }
+    
+    // API route matching
+    const apiMatch = text.match(/\b\/[a-zA-Z0-9_\-\/]+/);
+    if (apiMatch) {
+      return { type: 'api', target: apiMatch[0] };
+    }
+    
+    // Search words following edit actions
+    const actionWords = ['modify', 'change', 'update', 'on'];
+    for (const action of actionWords) {
+      const idx = words.findIndex(w => w.toLowerCase() === action);
+      if (idx !== -1 && words[idx + 1]) {
+        target = words[idx + 1];
+        break;
+      }
+    }
+    
+    // Search word preceding changes
+    if (!target && lowerText.includes('changes')) {
+      const idx = words.findIndex(w => w.toLowerCase() === 'changes');
+      if (idx > 0 && words[idx - 1]) {
+        target = words[idx - 1];
+      }
+    }
+
+    if (!target) {
+      const capitalized = words.find(w => w[0] === w[0].toUpperCase() && w.toLowerCase() !== 'if' && w.toLowerCase() !== 'what');
+      target = capitalized || words[words.length - 1];
+    }
+    
+    // Guess type
+    if (target.includes('.') || target.includes('/')) {
+      type = 'file';
+    } else if (text.includes(target + '()')) {
+      type = 'function';
+    } else if (target[0] === target[0].toUpperCase()) {
+      type = 'class';
+    } else {
+      type = 'module';
+    }
+    
+    return { type, target };
+  }
+
+  function _formatImpactResponse(target, data) {
+    const summary = data.summary || {};
+    const risk = summary.risk || { level: 'Low', explanation: '' };
+    const riskIcon = risk.level === 'High' ? '🔴' : (risk.level === 'Medium' ? '🟡' : '🟢');
+    
+    const formattedFiles = summary.files?.map(f => `\`${f.split('/').pop()}\``).join(', ') || 'None';
+    const formattedClasses = summary.classes?.map(c => `\`${c}\``).join(', ') || 'None';
+    const formattedFuncs = summary.functions?.map(f => `\`${f.split('::').pop()}\``).join(', ') || 'None';
+    const formattedModules = summary.modules?.map(m => `\`${m}\``).join(', ') || 'None';
+    
+    return `
+### 🔍 Impact Analysis for: \`${data.target}\` (${data.type})
+
+${riskIcon} **Change Risk Level: ${risk.level}**
+> ${risk.explanation}
+
+#### 📦 Affected Components Summary:
+* **Affected Files (${summary.files?.length || 0})**: ${formattedFiles}
+* **Affected Classes (${summary.classes?.length || 0})**: ${formattedClasses}
+* **Affected Functions (${summary.functions?.length || 0})**: ${formattedFuncs}
+* **Affected Modules (${summary.modules?.length || 0})**: ${formattedModules}
+
+${summary.chains && summary.chains.length > 0 ? `
+#### ⛓️ Dependency Chains Traced:
+${summary.chains.slice(0, 5).map(c => `* \`${c}\``).join('\n')}
+${summary.chains.length > 5 ? `* ... and ${summary.chains.length - 5} more chains` : ''}
+` : ''}
+
+*(Tip: The **IMPACT ANALYSIS** panel in the sidebar is now updated. You can click **Visualize Graph** there to see these dependencies dynamically!)*
+`;
+  }
+
+  function runQuickCommand(cmdText) {
+    const textarea = document.getElementById('chat-user-input');
+    if (textarea) {
+      textarea.value = cmdText;
+      _sendMessage();
+    }
+  }
+
+  return { init, handleLinkClick, runQuickCommand };
+})();
+
+// Bind globally for inline onclick attributes
+window.ChatPanel = ChatPanel;
+window.Icons = Icons;
