@@ -193,17 +193,17 @@ def create_presentation():
     
     add_card(
         slide2, Inches(0.8), top_pos, card_width, card_height, WHITE, CYAN_500,
-        "1. IDE Workspace", WHITE,
+        "1. IDE Workspace", NAVY,
         [
             "**Workspace Ingestion**: Parses project structures in **~2.6 ms**.",
             "**Monaco Interface**: Tabbed syntax coloring and diff checks.",
-            "**WebSocket PTY**: streaming terminal terminal commands."
+            "**WebSocket PTY**: Streams terminal shell commands."
         ],
         SLATE_700
     )
     add_card(
         slide2, Inches(3.8), top_pos, card_width, card_height, WHITE, INDIGO_600,
-        "2. AST Mapping", WHITE,
+        "2. AST Mapping", NAVY,
         [
             "**Full Scan AST**: Parses 100+ files in **~920 ms**.",
             "**Architecture Layout**: Automatic layer assignment (MVC/Three-Tier).",
@@ -213,7 +213,7 @@ def create_presentation():
     )
     add_card(
         slide2, Inches(6.8), top_pos, card_width, card_height, WHITE, EMERALD_500,
-        "3. Migration Agent", WHITE,
+        "3. Migration Agent", NAVY,
         [
             "**Multi-Language**: Converts between Java, Python, C#, JS/TS.",
             "**6 Migration Scopes**: From file segments to entire workspace.",
@@ -223,7 +223,7 @@ def create_presentation():
     )
     add_card(
         slide2, Inches(9.8), top_pos, card_width, card_height, WHITE, AMBER_500,
-        "4. Transaction Safety", WHITE,
+        "4. Transaction Safety", NAVY,
         [
             "**6-Pass Validation**: Syntax, imports, ORM check.",
             "**Manifest Backups**: Persists pre-merge snapshots.",
