@@ -25,8 +25,6 @@ class SearchService:
     """
 
     def __init__(self):
-        self.gemini_key = os.environ.get("GEMINI_API_KEY")
-        self.openai_key = os.environ.get("OPENAI_API_KEY")
         self.apis: List[Dict[str, Any]] = []
         self.project_path = ""
         self._indexed = False
@@ -62,11 +60,11 @@ class SearchService:
         # 1. Execute Local Scorer to fetch candidate hits
         candidates = self._run_local_search(query)
 
-        # 2. Check for LLM keys to perform semantic candidate ranking
-        self.gemini_key = os.environ.get("GEMINI_API_KEY")
-        self.openai_key = os.environ.get("OPENAI_API_KEY")
+        # 2. Check for active provider to perform semantic candidate ranking
+        from backend.services.llm import get_active_provider
+        provider = get_active_provider()
         
-        if (self.gemini_key or self.openai_key) and candidates:
+        if provider and candidates:
             # Re-rank using LLM
             llm_results = self._call_llm_rerank(query, candidates[:20])
             if llm_results:
@@ -400,7 +398,7 @@ class SearchService:
         return score
 
     def _call_llm_rerank(self, query: str, candidates: List[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
-        """Send candidate hits to Gemini/OpenAI to re-rank and augment them semantically."""
+        """Send candidate hits to active provider to re-rank and augment them semantically."""
         # Prompt construction
         prompt = (
             f"The user wants to find: '{query}'.\n\n"
@@ -422,55 +420,18 @@ class SearchService:
             f"Output ONLY the raw JSON array without markdown headers or code block surrounds."
         )
 
-        if self.gemini_key:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={self.gemini_key}"
-            payload = {
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0.1}
-            }
-            try:
-                req = urllib.request.Request(
-                    url,
-                    data=json.dumps(payload).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                    method="POST"
-                )
-                with urllib.request.urlopen(req, timeout=10) as response:
-                    res_data = json.loads(response.read().decode("utf-8"))
-                    text = res_data["candidates"][0]["content"]["parts"][0]["text"].strip()
-                    # Clean markdown code blocks if any
+        from backend.services.llm import get_active_provider
+        provider = get_active_provider()
+        if provider:
+            system = "You are a code search ranker. Evaluate candidate matches for queries and output a structured JSON array."
+            result = provider.generate(prompt, system=system, temperature=0.1)
+            if result.ok and result.text:
+                try:
+                    text = result.text.strip()
                     text = text.replace("```json", "").replace("```", "").strip()
                     return json.loads(text)
-            except Exception as exc:
-                logger.error(f"Gemini search re-rank failed: {exc}")
-
-        elif self.openai_key:
-            url = "https://api.openai.com/v1/chat/completions"
-            payload = {
-                "model": "gpt-4o-mini",
-                "messages": [
-                    {"role": "system", "content": "You are a code search ranker. Evaluate candidate matches for queries and output a structured JSON array."},
-                    {"role": "user", "content": prompt}
-                ],
-                "temperature": 0.1
-            }
-            try:
-                req = urllib.request.Request(
-                    url,
-                    data=json.dumps(payload).encode("utf-8"),
-                    headers={
-                        "Content-Type": "application/json",
-                        "Authorization": f"Bearer {self.openai_key}"
-                    },
-                    method="POST"
-                )
-                with urllib.request.urlopen(req, timeout=10) as response:
-                    res_data = json.loads(response.read().decode("utf-8"))
-                    text = res_data["choices"][0]["message"]["content"].strip()
-                    text = text.replace("```json", "").replace("```", "").strip()
-                    return json.loads(text)
-            except Exception as exc:
-                logger.error(f"OpenAI search re-rank failed: {exc}")
+                except Exception as exc:
+                    logger.error(f"Search re-rank JSON parse failed: {exc}")
 
         return None
 

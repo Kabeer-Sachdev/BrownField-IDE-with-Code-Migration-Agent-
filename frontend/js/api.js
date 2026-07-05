@@ -202,5 +202,48 @@ const API = (() => {
     gitStatus: () => get('/api/source/git-status')
   };
 
-  return { fs, workspace, terminal, health, analysis, search, impact, agent, validation, source };
+  // Phase 2: Code Migration Agent Analysis
+  // Phase 3: AI Migration Agent (code generation)
+  const migration = {
+    // --- Phase 2: Analysis Engine ---
+    analyze: (scope, target_path, source_lang, target_lang, strategies) =>
+      post('/api/migration/analyze', { scope, target_path, source_lang, target_lang, strategies }),
+    status: () => get('/api/migration/status'),
+    plan: () => get('/api/migration/plan'),
+
+    // --- Phase 3: AI Migration Agent ---
+    generate: (scope, target_path, source_lang, target_lang, strategies, max_files = 40) =>
+      post('/api/migration/generate', { scope, target_path, source_lang, target_lang, strategies, max_files }),
+    generateStatus: () => get('/api/migration/generate/status'),
+    generatedFile: (path) => get('/api/migration/generate/file', { params: { path } }),
+    handoff: () => get('/api/migration/generate/handoff'),
+    resetGeneration: () => post('/api/migration/generate/reset'),
+
+    // --- Phase 4: Migration Validation & Approval ---
+    validate: () => post('/api/migration/validate'),
+    validateStatus: () => get('/api/migration/validate/status'),
+    validateFile: (path) => get('/api/migration/validate/file', { params: { path } }),
+    approveFile: (path) => post('/api/migration/validate/approve', { path }),
+    rejectFile: (path) => post('/api/migration/validate/reject', { path }),
+    approveAllSafe: () => post('/api/migration/validate/approve-safe'),
+    rejectMigration: () => post('/api/migration/validate/reject-all'),
+    approvalOutput: () => get('/api/migration/validate/approval'),
+    resetValidation: () => post('/api/migration/validate/reset'),
+
+    // --- Phase 5: Migration Application (apply / rollback / history) ---
+    changes: () => get('/api/migration/changes'),
+    apply: (applied_by = null) => post('/api/migration/apply', { applied_by }),
+    rollback: (migration_id, file = null) => post('/api/migration/rollback', { migration_id, file }),
+    history: () => get('/api/migration/history'),
+
+    // --- Phase 6: Migration Orchestrator Workflow ---
+    startWorkflow: (scope, target_path, source_lang, target_lang, strategies, auto_apply = false) =>
+      post('/api/migration/workflow/start', { scope, target_path, source_lang, target_lang, strategies, auto_apply }),
+    workflowStatus: () => get('/api/migration/workflow/status'),
+    cancelWorkflow: () => post('/api/migration/workflow/cancel'),
+    dashboard: () => get('/api/migration/workflow/dashboard'),
+    archivedReport: (migration_id) => get(`/api/migration/workflow/history/${migration_id}/report`)
+  };
+
+  return { fs, workspace, terminal, health, analysis, search, impact, agent, validation, source, migration };
 })();

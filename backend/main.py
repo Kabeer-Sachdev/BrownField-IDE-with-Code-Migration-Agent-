@@ -82,6 +82,16 @@ from backend.routers import validation  # Phase 6
 app.include_router(validation.router, prefix="/api/validation", tags=["Validation"])
 from backend.routers import source       # Phase 7
 app.include_router(source.router, prefix="/api/source", tags=["Source Update"])
+from backend.routers import migration    # Phase 2 Code Migration Agent
+app.include_router(migration.router, prefix="/api/migration", tags=["Migration Agent"])
+from backend.routers import migration_agent  # Phase 3 AI Migration Agent (code generation)
+app.include_router(migration_agent.router, prefix="/api/migration", tags=["Migration Agent (Phase 3)"])
+from backend.routers import migration_validation  # Phase 4 Migration Validation & Approval
+app.include_router(migration_validation.router, prefix="/api/migration", tags=["Migration Validation (Phase 4)"])
+from backend.routers import migration_apply  # Phase 5 Migration Application Engine
+app.include_router(migration_apply.router, prefix="/api/migration", tags=["Migration Apply (Phase 5)"])
+from backend.routers import migration_orchestrator  # Phase 6 Migration Orchestrator & Workflow
+app.include_router(migration_orchestrator.router, prefix="/api/migration", tags=["Migration Orchestrator (Phase 6)"])
 
 # ---------------------------------------------------------------------------
 # Health check

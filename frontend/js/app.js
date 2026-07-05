@@ -244,6 +244,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   Agent.init();
   Validation.init();
   Source.init();
+  Migration.init();
+  MigrationAgent.init();
+  MigrationValidation.init();
+  MigrationApply.init();
+  MigrationOrchestrator.init();
 
   // Init layout
   _initResizeHandles();

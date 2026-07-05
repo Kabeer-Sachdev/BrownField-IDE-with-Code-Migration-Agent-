@@ -1,24 +1,20 @@
-import os
 import json
 import logging
-import urllib.request
-import urllib.error
 from pathlib import Path
 from typing import Dict, Any, Optional, Tuple, List
 from backend.services.analysis_service import analysis_manager
+from backend.services.llm import get_active_provider
 
 logger = logging.getLogger(__name__)
 
 class AIService:
     """
     AI Assistant Service. Generates code element explanations using
-    either an LLM API (Gemini or OpenAI) or a detailed local structural template.
+    either an LLM API (via the unified Provider Layer) or a detailed local structural template.
     """
 
     def __init__(self):
-        # Read API keys from environment
-        self.gemini_key = os.environ.get("GEMINI_API_KEY")
-        self.openai_key = os.environ.get("OPENAI_API_KEY")
+        pass
 
     def explain(
         self,
@@ -59,12 +55,19 @@ class AIService:
                 f"Please open a relevant file or place your cursor on a class/function."
             )
 
-        # 2. Check for LLM Keys and fetch explanation
+        # 2. Check for active provider and fetch explanation
         explanation = None
-        if self.gemini_key:
-            explanation = self._call_gemini(resolved_scope, resolved_target, context_data)
-        elif self.openai_key:
-            explanation = self._call_openai(resolved_scope, resolved_target, context_data)
+        provider = get_active_provider()
+        if provider:
+            prompt = self._build_prompt_text(resolved_scope, resolved_target, context_data)
+            system = (
+                "You are Antigravity, an AI assistant integrated into a development environment. "
+                "Write clear, technical, developer-oriented Markdown explanations of codebase elements "
+                "based on the parsed metadata context provided."
+            )
+            result = provider.generate(prompt, system=system)
+            if result.ok:
+                explanation = result.text
 
         # 3. Fallback to Local Explanation Engine
         if not explanation:
@@ -229,74 +232,7 @@ class AIService:
 
         return scope, target, context
 
-    def _call_gemini(self, scope: str, target: str, context: Dict[str, Any]) -> Optional[str]:
-        """Request explanation from Gemini API using raw urllib."""
-        # Refresh API key in case it changed
-        self.gemini_key = os.environ.get("GEMINI_API_KEY")
-        if not self.gemini_key:
-            return None
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={self.gemini_key}"
-        
-        prompt = self._build_prompt_text(scope, target, context)
-        payload = {
-            "contents": [
-                {
-                    "parts": [{"text": prompt}]
-                }
-            ],
-            "generationConfig": {
-                "temperature": 0.2
-            }
-        }
-        
-        try:
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST"
-            )
-            with urllib.request.urlopen(req, timeout=10) as response:
-                res_data = json.loads(response.read().decode("utf-8"))
-                return res_data["candidates"][0]["content"]["parts"][0]["text"]
-        except Exception as exc:
-            logger.error(f"Gemini API request failed: {exc}")
-            return None
-
-    def _call_openai(self, scope: str, target: str, context: Dict[str, Any]) -> Optional[str]:
-        """Request explanation from OpenAI API using raw urllib."""
-        self.openai_key = os.environ.get("OPENAI_API_KEY")
-        if not self.openai_key:
-            return None
-
-        url = "https://api.openai.com/v1/chat/completions"
-        prompt = self._build_prompt_text(scope, target, context)
-        payload = {
-            "model": "gpt-4o-mini",
-            "messages": [
-                {"role": "system", "content": "You are Antigravity, an AI assistant integrated into a development environment. Write clear, technical, developer-oriented Markdown explanations of codebase elements based on the parsed metadata context provided."},
-                {"role": "user", "content": prompt}
-            ],
-            "temperature": 0.2
-        }
-
-        try:
-            req = urllib.request.Request(
-                url,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {self.openai_key}"
-                },
-                method="POST"
-            )
-            with urllib.request.urlopen(req, timeout=10) as response:
-                res_data = json.loads(response.read().decode("utf-8"))
-                return res_data["choices"][0]["message"]["content"]
-        except Exception as exc:
-            logger.error(f"OpenAI API request failed: {exc}")
-            return None
 
     def _build_prompt_text(self, scope: str, target: str, context: Dict[str, Any]) -> str:
         return (

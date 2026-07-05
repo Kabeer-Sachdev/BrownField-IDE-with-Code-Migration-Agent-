@@ -1,27 +1,19 @@
 """
-Concrete LLM providers (Phase 5).
+Concrete LLM providers (Phase 5 redesigned).
 
-All providers use the stdlib (urllib) so the agent adds no new dependencies,
-consistent with the existing ai_service. Each provider reads its own
-configuration from environment variables and never raises from generate().
-
-Environment variables:
-  Gemini      GEMINI_API_KEY            (+ optional GEMINI_MODEL)
-  OpenRouter  OPENROUTER_API_KEY        (+ optional OPENROUTER_MODEL)
-  OpenAI      OPENAI_API_KEY            (+ optional OPENAI_MODEL)
-  Ollama      OLLAMA_MODEL              (+ optional OLLAMA_HOST, default
-                                         http://localhost:11434)
+All providers use the stdlib (urllib) to avoid third-party dependencies,
+and query the ConfigManager to retrieve configured settings (model, keys, etc.).
 """
 
 from __future__ import annotations
-import os
 import json
 import logging
 import urllib.request
 import urllib.error
-from typing import Optional
+from typing import Optional, List, Dict, Any
 
 from backend.services.llm.base import LLMProvider, LLMResult
+from backend.services.llm.config import config_manager
 
 logger = logging.getLogger(__name__)
 
@@ -44,31 +36,34 @@ def _http_post_json(url: str, payload: dict, headers: dict, timeout: int) -> dic
 class GeminiProvider(LLMProvider):
     key = "gemini"
 
-    @property
-    def model(self) -> str:
-        return os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
-
     def available(self) -> bool:
-        return bool(os.environ.get("GEMINI_API_KEY"))
+        return bool(self.api_key)
 
-    def generate(self, prompt, system=None, temperature=0.2, timeout=45) -> LLMResult:
-        api_key = os.environ.get("GEMINI_API_KEY")
+    def generate(self, prompt, system=None, temperature=None, timeout=None) -> LLMResult:
+        api_key = self.api_key
         if not api_key:
             return LLMResult("", self.key, self.model, ok=False, error="missing GEMINI_API_KEY")
+        
+        base_url = self.base_url or "https://generativelanguage.googleapis.com"
         url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{base_url.rstrip('/')}/v1beta/models/"
             f"{self.model}:generateContent?key={api_key}"
         )
+        
+        temp = temperature if temperature is not None else self.temperature
+        to = timeout if timeout is not None else self.timeout
+        
         parts = []
         if system:
             parts.append({"text": system})
         parts.append({"text": prompt})
+        
         payload = {
             "contents": [{"parts": parts}],
-            "generationConfig": {"temperature": temperature},
+            "generationConfig": {"temperature": temp},
         }
         try:
-            data = _http_post_json(url, payload, {}, timeout)
+            data = _http_post_json(url, payload, {}, to)
             text = data["candidates"][0]["content"]["parts"][0]["text"]
             return LLMResult(text, self.key, self.model)
         except Exception as exc:
@@ -77,36 +72,46 @@ class GeminiProvider(LLMProvider):
 
 
 # ---------------------------------------------------------------------------
-# OpenAI-compatible base (OpenAI, OpenRouter)
+# OpenAI-compatible base (OpenAI, OpenRouter, Groq, Local APIs)
 # ---------------------------------------------------------------------------
 
 class _OpenAICompatProvider(LLMProvider):
-    """Shared logic for the OpenAI Chat Completions wire format."""
-
-    _url: str = ""
-    _env_key: str = ""
-
-    def _api_key(self) -> Optional[str]:
-        return os.environ.get(self._env_key)
+    """Shared logic for OpenAI Chat Completions compatible providers."""
 
     def available(self) -> bool:
-        return bool(self._api_key())
+        return bool(self.api_key and self.base_url)
 
     def _extra_headers(self) -> dict:
         return {}
 
-    def generate(self, prompt, system=None, temperature=0.2, timeout=45) -> LLMResult:
-        api_key = self._api_key()
-        if not api_key:
-            return LLMResult("", self.key, self.model, ok=False, error=f"missing {self._env_key}")
+    def generate(self, prompt, system=None, temperature=None, timeout=None) -> LLMResult:
+        api_key = self.api_key
+        if not api_key and self.key != "local_api":
+            # For non-local APIs, require an API key
+            return LLMResult("", self.key, self.model, ok=False, error=f"missing API key for {self.key}")
+        
+        if not self.base_url:
+            return LLMResult("", self.key, self.model, ok=False, error=f"missing base_url for {self.key}")
+
+        url = f"{self.base_url.rstrip('/')}/chat/completions"
+        
+        temp = temperature if temperature is not None else self.temperature
+        to = timeout if timeout is not None else self.timeout
+        
         messages = []
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
-        payload = {"model": self.model, "messages": messages, "temperature": temperature}
-        headers = {"Authorization": f"Bearer {api_key}", **self._extra_headers()}
+        
+        payload = {"model": self.model, "messages": messages, "temperature": temp}
+        
+        headers = {}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        headers.update(self._extra_headers())
+        
         try:
-            data = _http_post_json(self._url, payload, headers, timeout)
+            data = _http_post_json(url, payload, headers, to)
             text = data["choices"][0]["message"]["content"]
             return LLMResult(text, self.key, self.model)
         except Exception as exc:
@@ -116,29 +121,69 @@ class _OpenAICompatProvider(LLMProvider):
 
 class OpenAIProvider(_OpenAICompatProvider):
     key = "openai"
-    _url = "https://api.openai.com/v1/chat/completions"
-    _env_key = "OPENAI_API_KEY"
-
-    @property
-    def model(self) -> str:
-        return os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
 
 
 class OpenRouterProvider(_OpenAICompatProvider):
     key = "openrouter"
-    _url = "https://openrouter.ai/api/v1/chat/completions"
-    _env_key = "OPENROUTER_API_KEY"
-
-    @property
-    def model(self) -> str:
-        return os.environ.get("OPENROUTER_MODEL", "openai/gpt-4o-mini")
 
     def _extra_headers(self) -> dict:
-        # OpenRouter recommends identifying the calling app.
         return {
-            "HTTP-Referer": os.environ.get("OPENROUTER_REFERER", "http://localhost:8000"),
+            "HTTP-Referer": "http://localhost:8000",
             "X-Title": "Brownfield IDE",
         }
+
+
+class GroqProvider(_OpenAICompatProvider):
+    key = "groq"
+
+
+class LocalAPIProvider(_OpenAICompatProvider):
+    key = "local_api"
+
+    def available(self) -> bool:
+        # Local API is available if its base URL is set
+        return bool(self.base_url)
+
+
+# ---------------------------------------------------------------------------
+# Azure OpenAI
+# ---------------------------------------------------------------------------
+
+class AzureOpenAIProvider(LLMProvider):
+    key = "azure_openai"
+
+    def available(self) -> bool:
+        return bool(self.api_key and self.base_url)
+
+    def generate(self, prompt, system=None, temperature=None, timeout=None) -> LLMResult:
+        api_key = self.api_key
+        if not api_key:
+            return LLMResult("", self.key, self.model, ok=False, error="missing Azure API key")
+        if not self.base_url:
+            return LLMResult("", self.key, self.model, ok=False, error="missing Azure base_url")
+            
+        temp = temperature if temperature is not None else self.temperature
+        to = timeout if timeout is not None else self.timeout
+        api_version = config_manager.get_azure_version()
+        
+        url = f"{self.base_url.rstrip('/')}/openai/deployments/{self.model}/chat/completions?api-version={api_version}"
+        
+        messages = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+        
+        payload = {"messages": messages, "temperature": temp}
+        headers = {
+            "api-key": api_key,
+        }
+        try:
+            data = _http_post_json(url, payload, headers, to)
+            text = data["choices"][0]["message"]["content"]
+            return LLMResult(text, self.key, self.model)
+        except Exception as exc:
+            logger.error(f"Azure OpenAI generate failed: {exc}")
+            return LLMResult("", self.key, self.model, ok=False, error=str(exc))
 
 
 # ---------------------------------------------------------------------------
@@ -148,31 +193,29 @@ class OpenRouterProvider(_OpenAICompatProvider):
 class OllamaProvider(LLMProvider):
     key = "ollama"
 
-    @property
-    def model(self) -> str:
-        return os.environ.get("OLLAMA_MODEL", "llama3")
-
-    def _host(self) -> str:
-        return os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
-
     def available(self) -> bool:
-        # Opt-in via OLLAMA_MODEL so we don't probe localhost when unused.
-        return bool(os.environ.get("OLLAMA_MODEL"))
+        return config_manager.is_ollama_installed()
 
-    def generate(self, prompt, system=None, temperature=0.2, timeout=120) -> LLMResult:
-        url = f"{self._host()}/api/chat"
+    def generate(self, prompt, system=None, temperature=None, timeout=None) -> LLMResult:
+        host = self.base_url or "http://localhost:11434"
+        url = f"{host.rstrip('/')}/api/chat"
+        
+        temp = temperature if temperature is not None else self.temperature
+        to = timeout if timeout is not None else self.timeout
+        
         messages = []
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
+        
         payload = {
             "model": self.model,
             "messages": messages,
             "stream": False,
-            "options": {"temperature": temperature},
+            "options": {"temperature": temp},
         }
         try:
-            data = _http_post_json(url, payload, {}, timeout)
+            data = _http_post_json(url, payload, {}, to)
             text = data.get("message", {}).get("content", "")
             if not text:
                 return LLMResult("", self.key, self.model, ok=False, error="empty response")
@@ -182,10 +225,13 @@ class OllamaProvider(LLMProvider):
             return LLMResult("", self.key, self.model, ok=False, error=str(exc))
 
 
-# Registry order = selection priority when no provider is forced.
+# Registry list of all supported providers.
 ALL_PROVIDERS = [
+    OllamaProvider(),
     GeminiProvider(),
+    GroqProvider(),
     OpenRouterProvider(),
     OpenAIProvider(),
-    OllamaProvider(),
+    AzureOpenAIProvider(),
+    LocalAPIProvider(),
 ]

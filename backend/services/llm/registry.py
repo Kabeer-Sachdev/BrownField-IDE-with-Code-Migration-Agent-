@@ -1,22 +1,17 @@
 """
-Provider registry / selection (Phase 5).
+Provider registry / selection (Phase 5 redesigned).
 
-get_active_provider() returns the configured provider to use, or None when no
-provider is configured (the agent then runs in deterministic offline mode).
-
-Selection:
-  - BROWNFIELD_LLM_PROVIDER forces a specific provider by key (gemini,
-    openrouter, openai, ollama) when set and available.
-  - Otherwise the first available provider in ALL_PROVIDERS priority order.
+Selection is driven by config_manager.current_provider (which supports
+both settings.json and environment overrides).
 """
 
 from __future__ import annotations
-import os
 import logging
 from typing import Optional, List, Dict, Any
 
 from backend.services.llm.base import LLMProvider
 from backend.services.llm.providers import ALL_PROVIDERS
+from backend.services.llm.config import config_manager
 
 logger = logging.getLogger(__name__)
 
@@ -26,21 +21,24 @@ def _by_key() -> Dict[str, LLMProvider]:
 
 
 def get_active_provider() -> Optional[LLMProvider]:
-    """Return the provider to use, or None for offline mode."""
-    forced = os.environ.get("BROWNFIELD_LLM_PROVIDER", "").strip().lower()
+    """Return the provider to use based on configuration, or None for offline mode."""
+    active_key = config_manager.current_provider
     providers = _by_key()
+    provider = providers.get(active_key)
 
-    if forced:
-        provider = providers.get(forced)
-        if provider and provider.available():
-            return provider
-        logger.warning(
-            f"Forced LLM provider '{forced}' is not available; falling back to auto-select."
-        )
+    if provider and provider.available():
+        return provider
 
-    for provider in ALL_PROVIDERS:
-        if provider.available():
-            return provider
+    logger.warning(
+        f"Configured LLM provider '{active_key}' is not available/configured. "
+        f"Falling back to first available."
+    )
+
+    # Fallback search order
+    for p in ALL_PROVIDERS:
+        if p.available():
+            return p
+
     return None
 
 

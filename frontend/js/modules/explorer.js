@@ -21,6 +21,25 @@ const Explorer = (() => {
   let _searchQuery  = '';
   let _searchTimer  = null;
   let _contextTarget = null;
+  let _selectedPath  = null;
+  let _selectedType  = null;
+
+  function _setSelected(path, type) {
+    _selectedPath = path;
+    _selectedType = type;
+    EventBus.emit('explorer:select', { path, type });
+  }
+
+  function getSelectedPath() { return _selectedPath; }
+  function getSelectedType() { return _selectedType; }
+  function getSelectedFolder() {
+    if (_selectedType === 'folder') return _selectedPath;
+    if (_selectedPath) {
+      const idx = _selectedPath.lastIndexOf('/');
+      return idx !== -1 ? _selectedPath.substring(0, idx + 1) : _selectedPath;
+    }
+    return null;
+  }
 
   // ---------------------------------------------------------------------------
   // Init
@@ -157,12 +176,16 @@ const Explorer = (() => {
       // Expand/collapse on click
       row.addEventListener('click', e => {
         if (e.target.closest('.tree-node-actions')) return;
+        _setSelected(node.path, 'folder');
+        document.querySelectorAll('.tree-node-row.active').forEach(r => r.classList.remove('active'));
+        row.classList.add('active');
         _toggleFolder(node, wrapper, childContainer, arrow, icon, depth);
       });
     } else {
       // Open file on click
       row.addEventListener('click', e => {
         if (e.target.closest('.tree-node-actions')) return;
+        _setSelected(node.path, 'file');
         _openFile(node);
         document.querySelectorAll('.tree-node-row.active').forEach(r => r.classList.remove('active'));
         row.classList.add('active');
@@ -610,5 +633,5 @@ const Explorer = (() => {
     if (titleEl) titleEl.textContent = 'EXPLORER';
   }
 
-  return { init };
+  return { init, getSelectedPath, getSelectedType, getSelectedFolder };
 })();
